@@ -1,0 +1,60 @@
+name: build-apk
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译并签名中文整合 APK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "SDK=$SDK"
+          ls "$SDK" || true
+          BT=$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          PLAT=$(ls -d "$SDK"/platforms/android-3* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$BT" ] || [ -z "$PLAT" ]; then
+            echo "安装 SDK 组件"
+            "$SDK"/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-34" "build-tools;34.0.0" || \
+            "$SDK"/tools/bin/sdkmanager --install "platforms;android-34" "build-tools;34.0.0" || true
+            BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+            PLAT=$(ls -d "$SDK"/platforms/android-3* | sort -V | tail -1)
+          fi
+          AJ="$PLAT/android.jar"
+          echo "BT=$BT"; echo "AJ=$AJ"
+          rm -rf build && mkdir -p build/classes build/dex build/stage/assets build/out
+          javac -encoding UTF-8 -source 8 -target 8 -cp "$AJ" -d build/classes \
+            $(find app/src/main/java -name '*.java')
+          "$BT/d8" --lib "$AJ" --min-api 26 --output build/dex \
+            $(find build/classes -name '*.class')
+          cp build/dex/classes.dex build/stage/classes.dex
+          "$BT/aapt2" link -I "$AJ" --manifest app/src/main/AndroidManifest.xml \
+            --min-sdk-version 26 --target-sdk-version 34 -o build/out/base.apk
+          cp build/out/base.apk build/out/unsigned.apk
+          (cd build/stage && zip -q -r ../out/unsigned.apk .)
+          keytool -genkeypair -keystore build/out/aihub.jks -alias aihub -keyalg RSA \
+            -keysize 2048 -validity 10000 -storepass aihub2026 -keypass aihub2026 \
+            -dname "CN=端侧AI中枢, OU=Edge, O=lyu323, L=Guigang, ST=Guangxi, C=CN"
+          "$BT/zipalign" -f 4 build/out/unsigned.apk build/out/aligned.apk
+          "$BT/apksigner" sign --ks build/out/aihub.jks --ks-pass pass:aihub2026 \
+            --key-pass pass:aihub2026 --v1-signing-enabled true --v2-signing-enabled true \
+            --out 端侧AI中枢-整合版.apk build/out/aligned.apk
+          "$BT/apksigner" verify --verbose 端侧AI中枢-整合版.apk | head -20
+          unzip -l 端侧AI中枢-整合版.apk
+          sha256sum 端侧AI中枢-整合版.apk
+          split -b 30m -d -a 2 端侧AI中枢-整合版.apk part_
+          ls -la part_*
+      - name: 提交 APK 分片
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf build
+          git add -A
+          git commit -m "构建中文整合 APK 分片 [skip ci]" || echo nothing
+          git push origin main
