@@ -13,6 +13,7 @@ jobs:
       - name: 编译并签名中文整合 APK
         shell: bash
         run: |
+          exec > >(tee build-debug.txt) 2>&1
           set -e
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "SDK=$SDK"
@@ -50,7 +51,8 @@ jobs:
           sha256sum 端侧AI中枢-整合版.apk
           split -b 30m -d -a 2 端侧AI中枢-整合版.apk part_
           ls -la part_*
-      - name: 提交 APK 分片
+      - name: 提交 APK 分片与诊断
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
