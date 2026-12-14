@@ -1,0 +1,169 @@
+BT=/usr/local/lib/android/sdk/build-tools/36.1.0
+AJ=/usr/local/lib/android/sdk/platforms/android-37.2/android.jar
+CMAKE=/usr/local/lib/android/sdk/cmake/4.1.2/bin/cmake
+NDK=/usr/local/lib/android/sdk/ndk/27.3.13750724
+=== 1. 获取 llama.cpp 源码 ===
+Cloning into '/tmp/llama.cpp'...
+0980447
+=== 2. 交叉编译 arm64-v8a 原生引擎 ===
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+Call Stack (most recent call first):
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/4.1.2/CMakeSystem.cmake:6 (include)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-kqSJmz/CMakeLists.txt:3 (project)
+
+
+CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/android-legacy.toolchain.cmake:35 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+Call Stack (most recent call first):
+  /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/android.toolchain.cmake:55 (include)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/4.1.2/CMakeSystem.cmake:6 (include)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-kqSJmz/CMakeLists.txt:3 (project)
+
+
+CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/flags.cmake:18 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+Call Stack (most recent call first):
+  /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/Platform/Android-Clang.cmake:23 (include)
+  /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/Platform/Android-Clang-C.cmake:1 (include)
+  /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/CMakeCInformation.cmake:48 (include)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-kqSJmz/CMakeLists.txt:3 (project)
+
+
+-- Looking for pthread_create in pthread - not found
+-- Configuring done (23.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: /home/runner/work/edge-ai-hub/edge-ai-hub/build-native
+[20/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
+[21/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
+[22/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+[23/79] Building C object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o
+[24/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+[25/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/repack.cpp.o
+[26/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o
+[27/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o
+[28/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_12_cxx.cxx.o
+[29/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_11_cxx.cxx.o
+[30/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_9_cxx.cxx.o
+[31/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_10_cxx.cxx.o
+[32/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_8_cxx.cxx.o
+[33/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_7_cxx.cxx.o
+[34/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_6_cxx.cxx.o
+[35/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o
+[36/79] Linking CXX static library llama-cpp/ggml/src/libggml-cpu.a
+[37/79] Linking CXX static library llama-cpp/ggml/src/libggml.a
+[38/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_5_cxx.cxx.o
+[39/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_4_cxx.cxx.o
+[40/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_3_cxx.cxx.o
+[41/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_0_cxx.cxx.o
+[42/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama.cpp.o
+[43/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o
+[44/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[45/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
+[46/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-chat.cpp.o
+[47/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-adapter.cpp.o
+[48/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-cparams.cpp.o
+[49/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-batch.cpp.o
+[50/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-hparams.cpp.o
+[51/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-impl.cpp.o
+[52/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-io.cpp.o
+[53/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-graph.cpp.o
+[54/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-context.cpp.o
+[55/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa.cpp.o
+[56/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache-iswa.cpp.o
+[57/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-grammar.cpp.o
+[58/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache-msa.cpp.o
+[59/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa-iswa.cpp.o
+[60/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-memory.cpp.o
+[61/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid.cpp.o
+[62/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-iswa.cpp.o
+[63/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o
+[64/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-kv-cache.cpp.o
+[65/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-moe-cache.cpp.o
+[66/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-mmap.cpp.o
+[67/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-memory-recurrent.cpp.o
+[68/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-idx.cpp.o
+[69/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model-saver.cpp.o
+[70/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-sampler.cpp.o
+[71/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
+[72/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-quant.cpp.o
+[73/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
+[74/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+[75/79] Building C object CMakeFiles/aihub.dir/jni.c.o
+[76/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[77/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/unicode.cpp.o
+[78/79] Linking CXX static library llama-cpp/src/libllama.a
+[79/79] Linking CXX shared library libaihub.so
+-rwxr-xr-x 1 runner runner 60658376 Dec 14 15:11 build-native/libaihub.so
+-rwxr-xr-x 1 runner runner 7138152 Dec 14 15:11 build-native/libaihub.so
+=== 3. 编译 Java 层 ===
+warning: [options] bootstrap class path is not set in conjunction with -source 8
+  not setting the bootstrap class path may lead to class files that cannot run on JDK 8
+    --release 8 is recommended instead of -source 8 -target 8 because it sets the bootstrap class path automatically
+warning: [options] source value 8 is obsolete and will be removed in a future release
+warning: [options] target value 8 is obsolete and will be removed in a future release
+warning: [options] To suppress warnings about obsolete options, use -Xlint:-options.
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+4 warnings
+=== 4. 打包 ===
+Archive:  build/out/unsigned.apk
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+     3916  1980-01-01 00:00   AndroidManifest.xml
+       40  1980-01-01 00:00   resources.arsc
+        0  2026-12-14 15:11   lib/
+        0  2026-12-14 15:12   lib/arm64-v8a/
+  7138152  2026-12-14 15:12   lib/arm64-v8a/libaihub.so
+    85188  2026-12-14 15:12   classes.dex
+---------                     -------
+  7227296                     6 files
+=== 5. 签名 ===
+Generating 2048-bit RSA key pair and self-signed certificate (SHA384withRSA) with a validity of 10,000 days
+	for: CN=端侧AI中枢, OU=Edge, O=lyu323, L=Guigang, ST=Guangxi, C=CN
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/36.1.0/lib/apksigner.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/36.1.0/lib/apksigner.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+=== 产物 ===
+Archive:  端侧AI中枢-完整版.apk
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+     3916  1980-01-01 00:00   AndroidManifest.xml
+       40  1980-01-01 00:00   resources.arsc
+  7138152  2026-12-14 15:12   lib/arm64-v8a/libaihub.so
+    85188  2026-12-14 15:12   classes.dex
+      509  2026-12-14 15:12   META-INF/AIHUB.SF
+     1376  2026-12-14 15:12   META-INF/AIHUB.RSA
+      382  2026-12-14 15:12   META-INF/MANIFEST.MF
+---------                     -------
+  7229563                     7 files
+5062211e096f11625fcff4a0c5b8d32c62f9044f9f500b50aac297cbea0a70bf  端侧AI中枢-完整版.apk
+2.7M	端侧AI中枢-完整版.apk
+=== BUILD OK ===
