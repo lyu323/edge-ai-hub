@@ -1,0 +1,39 @@
+name: probe-native
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 探测 NDK / CMake / llama.cpp
+        shell: bash
+        run: |
+          exec > >(tee probe.txt) 2>&1
+          set +e
+          SDK=/usr/local/lib/android/sdk
+          echo "=== NDK ==="; ls "$SDK/ndk"; echo "=== NDk ver ==="; cat "$SDK/ndk"/*/source.properties 2>/dev/null | head
+          echo "=== cmake ==="; cmake --version | head -2
+          echo "=== build-tools ==="; ls "$SDK/build-tools"
+          echo "=== ninja ==="; which ninja
+          echo "=== clone llama.cpp ==="
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp /tmp/llama.cpp 2>&1 | tail -5
+          ls /tmp/llama.cpp | head -30
+          echo "=== llama.h API ==="
+          grep -n 'llama_model_load_from_file\|llama_init_from_model\|llama_sampler_chain_init\|llama_sampler_sample\|llama_tokenize\|llama_decode\|llama_get_logits\|llama_model_get_vocab' /tmp/llama.cpp/include/llama.h | head -30
+          echo "=== ggml backends ==="
+          ls /tmp/llama.cpp/ggml/src | head -30
+          echo "=== examples/android ==="
+          find /tmp/llama.cpp -maxdepth 3 -iname '*android*' | head -20
+          echo "=== CMakeLists head ==="
+          head -60 /tmp/llama.cpp/CMakeLists.txt
+          echo "=== probe done ==="
+      - name: 回传探测
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe.txt; git commit -m "probe result [skip ci]" || echo nothing; git push origin main
