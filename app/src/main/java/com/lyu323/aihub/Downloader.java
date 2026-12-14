@@ -2,6 +2,8 @@ package com.lyu323.aihub;
 
 import android.app.*;
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import java.io.*;
 import java.net.*;
 import java.util.*;
@@ -17,9 +19,22 @@ public final class Downloader {
     private static volatile boolean busy = false;
     private static Listener listener;
     public static volatile String state = "空闲";
+    public static volatile boolean wifiOnly = false;
+    public static volatile boolean verify = true;
+    private static final List<Object[]> QUEUE = new ArrayList<Object[]>();
+    private static Context appCtx;
 
     public static boolean isBusy() { return busy; }
+    public static int queueSize() { return QUEUE.size(); }
     public static void cancel() { cancelled = true; state = "已暂停（可续传）"; }
+
+    public static boolean isWifi(Context c) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo n = cm.getActiveNetworkInfo();
+            return n != null && n.isConnected() && n.getType() == ConnectivityManager.TYPE_WIFI;
+        } catch (Exception e) { return false; }
+    }
 
     public static File dir(Context c) {
         File d = new File(c.getExternalFilesDir(null), "models");
@@ -38,9 +53,26 @@ public final class Downloader {
     }
 
     public static void start(final Context c, final String name, final String[] urls, final Listener l) {
-        if (busy) { l.onError("已有下载任务在进行"); return; }
+        appCtx = c.getApplicationContext();
+        if (wifiOnly && !isWifi(c)) { l.onError("已开启「仅 WiFi 下载」，请先连接 WiFi"); return; }
+        if (busy) {
+            synchronized (QUEUE) { QUEUE.add(new Object[]{ name, urls, l }); }
+            state = "排队中（" + QUEUE.size() + " 个）";
+            l.onProgress("已加入下载队列，前面还有 " + QUEUE.size() + " 个任务", 0, 0, 0);
+            return;
+        }
         listener = l; cancelled = false; busy = true;
-        new Thread(new Runnable() { public void run() { runTask(c, name, urls); } }, "aihub-download").start();
+        new Thread(new Runnable() { public void run() { runTask(appCtx, name, urls); pump(); } }, "aihub-download").start();
+    }
+    private static void pump() {
+        Object[] next;
+        synchronized (QUEUE) { next = QUEUE.isEmpty() ? null : QUEUE.remove(0); }
+        if (next == null) return;
+        final String n = (String) next[0];
+        final String[] u = (String[]) next[1];
+        listener = (Listener) next[2];
+        cancelled = false; busy = true;
+        new Thread(new Runnable() { public void run() { runTask(appCtx, n, u); pump(); } }, "aihub-download").start();
     }
 
     private static void runTask(Context c, String name, String[] urls) {
@@ -76,9 +108,15 @@ public final class Downloader {
                 if (cancelled) break;
                 if (u != best && bestLat < 3000) continue;   // 首选源够快就跳过回退；慢则全试
                 long done = out.exists() ? out.length() : 0;
-                if (total > 0 && done >= total) { ok(out); return; }
+                if (total > 0 && done >= total && out.length() >= 16) { ok(out); return; }
                 state = "下载中";
-                if (fetch(u, out, done, total, supportRange)) { ok(out); return; }
+                if (fetch(u, out, done, total, supportRange)) {
+                    if (verify && !validGguf(out)) {
+                        prog("文件头不是 GGUF（可能是 404 页面），已删除，请改用仓库浏览选文件", 0, 0, 0);
+                        out.delete(); fail("下载内容不是 GGUF 模型文件，建议用「浏览仓库」挑选真实文件名"); return;
+                    }
+                    ok(out); return;
+                }
             }
             if (cancelled) { state = "已暂停"; prog("已暂停，进度 " + fmt(out.length()) + "，再点一次继续", out.length(), total, 0); }
             else fail("下载未完成，已保留部分文件，可重试自动续传");
@@ -161,6 +199,47 @@ public final class Downloader {
             } catch (Exception ignored) {}
         }
         return out;
+    }
+
+    public static boolean validGguf(File f) {
+        try {
+            RandomAccessFile r = new RandomAccessFile(f, "r");
+            byte[] m = new byte[4]; r.readFully(m); r.close();
+            return m[0]=='G' && m[1]=='G' && m[2]=='U' && m[3]=='F';
+        } catch (Exception e) { return false; }
+    }
+
+    /** 在线搜索 HF 上的 GGUF 模型仓库，返回 id 列表（官方 API / 镜像 API 双通道）。 */
+    public static List<String> searchModels(String query, int limit) {
+        List<String> out = new ArrayList<String>();
+        String[] apis = {
+            Catalog.MIRROR_API + "?search=" + enc(query) + "&limit=" + limit + "&sort=downloads&direction=-1",
+            Catalog.HF_API + "?search=" + enc(query) + "&limit=" + limit + "&sort=downloads&direction=-1"
+        };
+        for (String api : apis) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(api).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(15000);
+                c.setRequestProperty("User-Agent", "AiHub/3.0 (Android)");
+                if (c.getResponseCode() != 200) { c.disconnect(); continue; }
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n; InputStream in = c.getInputStream();
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                in.close(); c.disconnect();
+                String s = new String(b.toByteArray(), "UTF-8");
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"(?:id|modelId)\"\\s*:\\s*\"([^\"]+)\"").matcher(s);
+                while (m.find() && out.size() < limit * 2) {
+                    String id = m.group(1);
+                    if (!out.contains(id)) out.add(id);
+                }
+                if (!out.isEmpty()) break;
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+    private static String enc(String s) {
+        try { return URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return s; }
     }
 
     private static long parseLen(String cr, String cl, int code) {

@@ -19,10 +19,17 @@ public class AiService extends Service {
 
     private ServerSocket server;
     private Thread acceptThread;
+    public static volatile int requestCount = 0;
+    public static volatile long tokenCount = 0;
+    public static volatile StringBuilder accessLog = new StringBuilder();
     private static final String CH = "aihub_service";
 
     public static void log(String s) {
         lastLog = s;
+        synchronized (accessLog) {
+            accessLog.append("\n").append(s);
+            if (accessLog.length() > 16000) accessLog.delete(0, accessLog.length() - 16000);
+        }
         if (listener != null) listener.onLog(s);
         Log.i("AiHub", s);
     }
@@ -101,9 +108,14 @@ public class AiService extends Service {
                 write(s, 401, "application/json; charset=utf-8", "{\"error\":\"令牌无效\"}");
                 log("拒绝未授权请求 " + method + " " + path); return;
             }
+            requestCount++;
             log(method + " " + path + "　来自 " + s.getInetAddress().getHostAddress());
             String p = path.split("\\?")[0];
-            if ("POST".equals(method) && "/v1/chat/completions".equals(p)) chat(s, payload);
+            if ("OPTIONS".equals(method)) {
+                write(s, 204, "text/plain", "");
+            } else if ("POST".equals(method) && "/v1/completions".equals(p)) {
+                chat(s, payload, true);
+            } else if ("POST".equals(method) && "/v1/chat/completions".equals(p)) chat(s, payload, false);
             else if ("/v1/models".equals(p)) write(s, 200, "application/json; charset=utf-8", modelsJson());
             else if ("/v1/projects".equals(p)) write(s, 200, "application/json; charset=utf-8", projectsJson());
             else if ("/v1/engine/status".equals(p)) write(s, 200, "application/json; charset=utf-8", statusJson());
@@ -120,14 +132,30 @@ public class AiService extends Service {
         finally { try { s.close(); } catch (Exception ignored) {} }
     }
 
-    private void chat(final Socket s, String payload) throws IOException {
-        String prompt = "";
-        int idx = payload.lastIndexOf("\"content\":");
-        if (idx >= 0) {
-            String raw = Router.unescape(extractQuoted(payload, idx + 10));
-            prompt = raw == null ? "" : raw;
+    private void chat(final Socket s, String payload, final boolean rawMode) throws IOException {
+        String prompt;
+        if (rawMode) {
+            int pi = payload.indexOf("\"prompt\":");
+            String pv = pi < 0 ? null : extractQuoted(payload, pi + 9);
+            prompt = pv == null ? "" : Router.unescape(pv);
+        } else {
+            StringBuilder msgs = new StringBuilder();
+            java.util.regex.Matcher mm = java.util.regex.Pattern
+                .compile("\"role\"\\s*:\\s*\"(system|user|assistant)\"\\s*,\\s*\"content\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+                .matcher(payload);
+            while (mm.find()) {
+                String role = mm.group(1), txt = Router.unescape(mm.group(2));
+                if ("system".equals(role)) msgs.append("系统：").append(txt).append("\n");
+                else if ("user".equals(role)) msgs.append("用户：").append(txt).append("\n\n助手：");
+                else msgs.append(txt).append("\n\n用户：");
+            }
+            if (msgs.length() == 0) {
+                String pv = extractQuoted(payload, payload.lastIndexOf("\"content\":") + 10);
+                prompt = pv == null ? "" : Router.unescape(pv);
+            } else prompt = msgs.toString();
         }
         if (prompt.length() == 0) prompt = "介绍一下端侧大模型";
+        if (!rawMode && !prompt.startsWith("系统：")) prompt = MainActivity.cfg().system + "\n\n" + prompt;
         int maxT = 128;
         int mi = payload.indexOf("\"max_tokens\":");
         if (mi > 0) {
@@ -170,6 +198,7 @@ public class AiService extends Service {
             os.write(("data: {\"id\":\"" + id + "\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
                 .getBytes("UTF-8"));
             os.write("data: [DONE]\n\n".getBytes("UTF-8")); os.flush(); os.close();
+            tokenCount += st.tokens;
             log("流式完成 " + st.tokens + " token，" + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s");
         } else {
             final StringBuilder ans = new StringBuilder();
@@ -183,6 +212,7 @@ public class AiService extends Service {
                 + ",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
                 + Router.json(ans.toString()) + "},\"finish_reason\":\"stop\"}]}";
             write(s, 200, "application/json; charset=utf-8", json);
+            tokenCount += st.tokens;
             log("回复完成 " + st.tokens + " token，" + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s");
         }
     }
@@ -204,7 +234,8 @@ public class AiService extends Service {
         for (int i = 0; i < Catalog.PICK.length; i++) {
             if (i > 0) b.append(',');
             b.append("{\"id\":").append(Router.json(Catalog.PICK[i].name))
-             .append(",\"object\":\"model\",\"size\":").append(Router.json(Catalog.PICK[i].size)).append('}');
+             .append(",\"object\":\"model\",\"size\":").append(Router.json(Catalog.PICK[i].size))
+             .append(",\"ram\":").append(Router.json(Catalog.PICK[i].ram)).append('}');
         }
         return b.append("]}").toString();
     }
@@ -222,7 +253,9 @@ public class AiService extends Service {
             + ",\"model_loaded\":" + LlamaEngine.loaded
             + ",\"model\":" + Router.json(new File(LlamaEngine.loadedPath).getName())
             + ",\"engine\":\"内置 llama.cpp" + "（" + Build.SUPPORTED_ABIS[0] + "）"
-            + "\",\"project_count\":" + Projects.ALL.length + "}";
+            + "\",\"project_count\":" + Projects.ALL.length
+            + ",\"downloadable_models\":" + Catalog.PICK.length
+            + ",\"requests\":" + requestCount + ",\"generated_tokens\":" + tokenCount + "}";
     }
     private String lanHint() {
         try {
@@ -239,9 +272,10 @@ public class AiService extends Service {
     private void write(Socket s, int code, String type, String body) throws IOException {
         byte[] d = body.getBytes("UTF-8");
         OutputStream os = s.getOutputStream();
-        os.write(("HTTP/1.1 " + code + " " + (code==200?"OK":code==401?"Unauthorized":code==503?"Service Unavailable":"Not Found")
+        os.write(("HTTP/1.1 " + code + " " + (code==200?"OK":code==204?"No Content":code==401?"Unauthorized":code==503?"Service Unavailable":"Not Found")
             + "\r\nContent-Type: " + type + "\r\nContent-Length: " + d.length
-            + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            + "\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\n"
+            + "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
         os.write(d); os.flush(); os.close();
     }
     @Override public void onDestroy() { stop(); log("服务已停止"); super.onDestroy(); }
