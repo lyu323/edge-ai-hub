@@ -353,7 +353,7 @@ public class MainActivity extends Activity {
         return e;
     }
     private void copy(String label, String s) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText(label, s));
         toast("已复制：" + label);
     }
