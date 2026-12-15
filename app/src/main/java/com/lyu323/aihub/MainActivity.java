@@ -17,7 +17,8 @@ public class MainActivity extends Activity {
     private int page = 0;
     private static final LlamaEngine.Cfg CFG = new LlamaEngine.Cfg();
     public static LlamaEngine.Cfg cfg() { return CFG; }
-    private static final String[] TABS = { "对话", "模型中心", "会话", "参数", "工具箱", "本地服务", "跑分设备", "项目资料", "设置" };
+    private static final String[] TABS = { "对话", "模型中心", "会话", "参数", "引擎矩阵", "任务中心", "智能体", "知识库",
+        "工具箱", "本地服务", "跑分设备", "安全", "项目档案", "设置" };
     private static final int[][] THEMES = {
         { 0xFF0E1420, 0xFF132038, 0xFF182233, 0xFFD6E2F2, 0xFF2A6FD6, 0xFF6FB6FF },
         { 0xFF000000, 0xFF0A0A0A, 0xFF121212, 0xFFE4E4E4, 0xFF1565C0, 0xFF64B5F6 },
@@ -58,7 +59,7 @@ public class MainActivity extends Activity {
         title.setTextSize(23); title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title);
         TextView sub = new TextView(this);
-        sub.setText("内置 llama.cpp · 22 款大模型可下载 · 全中文");
+        sub.setText("九项目整合 · 内置 llama.cpp · 22 款模型 · 全中文");
         sub.setTextColor(theme==2 ? 0xFF1558B0 : 0xFF8FB4E8); sub.setTextSize(12);
         head.addView(sub);
         status = new TextView(this);
@@ -90,6 +91,7 @@ public class MainActivity extends Activity {
         hs.setBackgroundColor(headBg());
         hs.addView(tabs);
         root.addView(hs, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        if (Security.secureFlag) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(root);
         AiService.listener = new AiService.Listener() {
             public void onLog(final String s) { runOnUiThread(new Runnable() { public void run() {
@@ -122,10 +124,15 @@ public class MainActivity extends Activity {
             case 1: pageModels(); break;
             case 2: pageSessions(); break;
             case 3: pageCfg(); break;
-            case 4: pageTools(); break;
-            case 5: pageService(); break;
-            case 6: pageBench(); break;
-            case 7: pageProjects(); break;
+            case 4: pageMatrix(); break;
+            case 5: pageTasks(); break;
+            case 6: pageAgent(); break;
+            case 7: pageKnowledge(); break;
+            case 8: pageTools(); break;
+            case 9: pageService(); break;
+            case 10: pageBench(); break;
+            case 11: pageSecurity(); break;
+            case 12: pageSources(); break;
             default: pageSettings(); break;
         }
         refreshStatus();
@@ -178,7 +185,10 @@ public class MainActivity extends Activity {
         final String q = etChat.getText().toString().trim();
         if (q.length() == 0) { toast("先输入问题"); return; }
         if (!LlamaEngine.loaded) { toast("请先在模型中心加载一个 GGUF 模型"); page = 1; showPage(); return; }
-        final String full = CFG.system + "\n\n用户：" + q + "\n\n助手：";
+        String sys = CFG.system;
+        if (pref.getBoolean("useKnowledge", true)) sys += Knowledge.context(this, q);
+        if (pref.getBoolean("useTools", true)) sys += Tools.toolInstruction();
+        final String full = Security.sanitize(sys + "\n\n用户：" + q + "\n\n助手：");
         tvChat.setText(""); tvChatStat.setText("生成中…");
         btnSend.setEnabled(false);
         new Thread(new Runnable() { public void run() {
@@ -189,12 +199,14 @@ public class MainActivity extends Activity {
                 }}); }
             });
             runOnUiThread(new Runnable() { public void run() {
+                String toolOut = pref.getBoolean("useTools", true) ? Tools.resolve(MainActivity.this, acc.toString()) : "";
+                if (toolOut.length() > 0) tvChat.append(toolOut);
                 tvChatStat.setText("引擎：内置 llama.cpp　" + st.tokens + " token　预填充 " + st.prefillMs
                     + " ms　解码 " + st.decodeMs + " ms　" + String.format(Locale.CHINA, "%.1f", st.tokPerSec)
                     + " tok/s　" + st.why);
                 btnSend.setEnabled(true);
                 if (acc.length() > 0 && CURRENT != null) {
-                    CURRENT.turns.add(new String[]{ q, acc.toString() });
+                    CURRENT.turns.add(new String[]{ q, acc.toString() + toolOut });
                     ChatStore.save(MainActivity.this, CURRENT);
                 }
                 refreshStatus();
@@ -578,9 +590,10 @@ public class MainActivity extends Activity {
     private void pageService() {
         cardTitle("本地 API 服务（手机当运行端）");
         cardText("前台常驻 OpenAI 兼容接口，由内置引擎回答。局域网内电脑 / NAS / 另一台手机可直接调用：\n"
-            + "GET  /v1/models　" + Catalog.PICK.length + " 款可下载模型\nGET  /v1/projects　14 项目资料\n"
-            + "GET  /v1/engine/status　引擎/请求统计\nPOST /v1/chat/completions　对话（支持 stream=true、多轮 messages）\n"
-            + "POST /v1/completions　原始 prompt 补全\nGET  /　中文说明页　OPTIONS 跨域预检\n"
+            + "POST /v1/chat/completions（stream / tools / usage）　POST /v1/completions\n"
+            + "POST /api/chat（NDJSON 流式）　POST /api/generate　GET /api/tags /api/version\n"
+            + "POST /v1/tools/execute　GET /v1/tools /v1/sources /v1/models /v1/projects\n"
+            + "GET /v1/engine/status /v1/knowledge?q= /health /metrics　OPTIONS 跨域预检\n"
             + "已处理 " + AiService.requestCount + " 请求，生成 " + AiService.tokenCount + " token");
         etPort = input("端口", String.valueOf(AiService.port), InputType.TYPE_CLASS_NUMBER);
         etKey = input("访问令牌（可留空）", AiService.serviceKey, InputType.TYPE_CLASS_TEXT);
@@ -681,12 +694,17 @@ public class MainActivity extends Activity {
         cbWifi.setChecked(Downloader.wifiOnly); cbWifi.setTextColor(txt()); content.addView(cbWifi);
         final CheckBox cbVerify = new CheckBox(this); cbVerify.setText("下载后校验 GGUF 文件头（防 404 页面）");
         cbVerify.setChecked(Downloader.verify); cbVerify.setTextColor(txt()); content.addView(cbVerify);
+        final CheckBox cbKnow = new CheckBox(this); cbKnow.setText("对话自动引用知识库");
+        cbKnow.setChecked(pref.getBoolean("useKnowledge", true)); cbKnow.setTextColor(txt()); content.addView(cbKnow);
+        final CheckBox cbTool = new CheckBox(this); cbTool.setText("对话自动执行工具调用");
+        cbTool.setChecked(pref.getBoolean("useTools", true)); cbTool.setTextColor(txt()); content.addView(cbTool);
         final CheckBox cbAuto = new CheckBox(this); cbAuto.setText("启动时自动加载上次模型");
         cbAuto.setChecked(pref.getBoolean("autoLoad", false)); cbAuto.setTextColor(txt()); content.addView(cbAuto);
         content.addView(button("保存设置", new View.OnClickListener() { public void onClick(View v) {
             Downloader.wifiOnly=cbWifi.isChecked(); Downloader.verify=cbVerify.isChecked();
             pref.edit().putBoolean("wifiOnly", Downloader.wifiOnly)
-                .putBoolean("verify", Downloader.verify).putBoolean("autoLoad", cbAuto.isChecked()).apply();
+                .putBoolean("verify", Downloader.verify).putBoolean("autoLoad", cbAuto.isChecked())
+                .putBoolean("useKnowledge", cbKnow.isChecked()).putBoolean("useTools", cbTool.isChecked()).apply();
             toast("设置已保存");
         }}));
         cardTitle("界面外观");
@@ -700,7 +718,7 @@ public class MainActivity extends Activity {
             }
         }));
         cardTitle("关于与帮助");
-        cardText("端侧 AI 中枢 v3.0\n"
+        cardText("端侧 AI 中枢 v4.0 · 九项目整合版\n"
             + "内置 llama.cpp 原生引擎（arm64-v8a，CPU/NEON/DotProd），纯 Java + C，零第三方库。\n\n"
             + "三步上手：\n① 模型中心下载一款 GGUF（建议 WiFi，先从 0.5B 试起）\n"
             + "② 下完点加载 → 回对话页直接聊，飞行模式也能用\n③ 想给别的设备供算力，去本地服务页启动并复制地址\n\n"
@@ -710,6 +728,260 @@ public class MainActivity extends Activity {
         content.addView(button("复制 GitHub 仓库地址", new View.OnClickListener() {
             public void onClick(View v) { copy("仓库", "https://github.com/lyu323/edge-ai-hub"); }
         }));
+    }
+
+    // ---------------- 4 引擎矩阵 ----------------
+    private void pageMatrix() {
+        cardTitle("九项目整合 · 引擎矩阵");
+        cardText("本 APK 以「自包含内核 + 能力整合」方式落地：" + Sources.ALL.length + " 个项目/模型的推理、下载、对话、服务器、安全、智能体能力收进一个包。\n"
+            + "真正内置并可执行的是 llama.cpp（libaihub.so）；其余引擎因技术栈与许可证不同，以格式路由、接口兼容与资料库方式接入。");
+        cardTitle("按模型格式自动分派（IRIDIS 思路）");
+        for (final String row : Sources.ENGINE_ROWS) {
+            TextView t = cardText(row);
+            t.setBackgroundColor(theme==2 ? 0xFFE8F0FC : 0xFF1B2C46);
+        }
+        cardTitle("项目 × 引擎 × 许可证");
+        for (final Sources.S x : Sources.ALL) {
+            TextView t = cardText(x.name + "\n" + x.repo + "　" + x.license + "\n"
+                + "格式 " + x.format + "\n后端 " + x.backend);
+            t.setBackgroundColor(theme==2 ? 0xFFE8F0FC : 0xFF1B2C46);
+            t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle(x.name)
+                    .setMessage(x.card())
+                    .setPositiveButton("复制仓库", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { copy(x.name, "https://github.com/" + x.repo); }
+                    }).setNegativeButton("关闭", null).show();
+            }});
+        }
+        content.addView(button("去模型中心加载 GGUF", new View.OnClickListener() {
+            public void onClick(View v) { page=1; showPage(); }
+        }));
+    }
+
+    // ---------------- 5 任务中心（Google AI Edge Gallery 式） ----------------
+    private void pageTasks() {
+        cardTitle("任务中心 · 能力状态");
+        cardText("标签说明：［内置］本 APK 真跑得起来；［兼容］走 OpenAI/Ollama 接口；［需引擎］需对应项目的原生二进制，本包未内置，点卡片看资料。");
+        String[][] tasks = {
+            {"AI 聊天 / 多轮对话","内置","内置 llama.cpp 流式生成、会话持久化","0"},
+            {"提示词实验室 Prompt Lab","内置","10 套模板 + 温度/top-p 实时调，见下方","5"},
+            {"模型基准 Benchmark","内置","prefill / decode / tok/s 与历史对比","10"},
+            {"本地 API 服务","兼容","OpenAI + Ollama 双兼容，局域网供算力","9"},
+            {"Agent Skills / 工具调用","内置","9 个本地工具 + 生成内自动执行","6"},
+            {"参数与采样控制","内置","ctx/线程/batch/温度/top-p/top-k/min-p","3"},
+            {"知识库与文档检索","内置","本地文本倒排检索，拼进系统提示词","7"},
+            {"GGUF 元数据 / 模型管理","内置","解析架构、参数量、训练上下文","1"},
+            {"图像问答 / 视觉投影","需引擎","需 LiteRT-LM 多模态或 llama.cpp mmproj","12"},
+            {"音频转录 / 端侧 TTS","需引擎","需 whisper.cpp / Sherpa-ONNX","12"},
+            {"文生图 / 图像编辑","需引擎","需 stable-diffusion.cpp / MNN Diffusion","12"},
+            {"高通 Hexagon NPU 加速","需引擎","需 QNN QAIRT / GenieX 运行库","12"},
+            {"GUI 屏幕智能体","需引擎","需无障碍 + 截图 + 视觉模型","12"},
+            {"MLC 编译型部署","需引擎","模型需 TVM 编译并自编 App","12"}
+        };
+        for (final String[] t : tasks) {
+            TextView v = cardText("［" + t[1] + "］" + t[0] + "\n" + t[2]);
+            v.setBackgroundColor(t[1].equals("内置") ? (theme==2?0xFFE3F3E8:0xFF16362A)
+                : t[1].equals("兼容") ? (theme==2?0xFFE8F0FC:0xFF1B2C46) : (theme==2?0xFFF3E8E8:0xFF362323));
+            v.setOnClickListener(new View.OnClickListener() { public void onClick(View v2) {
+                int idx = Integer.parseInt(t[3]);
+                page = idx; showPage();
+                toast("已跳到对应功能页");
+            }});
+        }
+        cardTitle("提示词实验室（真实调用内置引擎）");
+        final EditText etText = input("粘贴要处理的内容", "端侧大模型把推理放在手机本地，提示词不离开设备，飞行模式也能对话。",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        final EditText etTemp = input("温度", "0.7", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final TextView tvLab = cardText("生成结果会显示在这里");
+        content.addView(button("选模板并生成", new View.OnClickListener() { public void onClick(View v) {
+            if (!LlamaEngine.loaded) { toast("先加载模型"); page=1; showPage(); return; }
+            final String[][] pr = Catalog.PROMPTS;
+            String[] n = new String[pr.length];
+            for (int i=0;i<pr.length;i++) n[i]=pr[i][0];
+            new AlertDialog.Builder(MainActivity.this).setTitle("选择提示词模板").setItems(n,
+                new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, final int w) {
+                    final String prompt = CFG.system + "\n\n" + pr[w][1].replace("{q}", etText.getText().toString());
+                    tvLab.setText("生成中…");
+                    float tp = 0.7f;
+                    try { tp = Float.parseFloat(etTemp.getText().toString().trim()); } catch (Exception ignored) {}
+                    final LlamaEngine.Cfg c = new LlamaEngine.Cfg();
+                    c.ctx=CFG.ctx; c.threads=CFG.threads; c.batch=CFG.batch; c.maxTokens=CFG.maxTokens;
+                    c.temp=tp; c.topP=CFG.topP; c.topK=CFG.topK; c.minP=CFG.minP;
+                    new Thread(new Runnable() { public void run() {
+                        final StringBuilder a = new StringBuilder();
+                        final LlamaEngine.Stat st = LlamaEngine.generate(prompt, c, new LlamaEngine.Callback() {
+                            public void onToken(String p) { a.append(p); }
+                        });
+                        runOnUiThread(new Runnable() { public void run() {
+                            tvLab.setText("［" + pr[w][0] + "］\n" + a.toString()
+                                + "\n\n—— " + st.tokens + " token / " + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s");
+                        }});
+                    }}).start();
+                }}).show();
+        }}));
+    }
+
+    // ---------------- 6 智能体 / 工具 ----------------
+    private void pageAgent() {
+        cardTitle("智能体与工具调用");
+        cardText("对应 IRIDIS 的 8 步智能体、Gallery 的 Agent Skills、MLC/OpenAI 的 tool 契约。\n"
+            + "对话里开启「自动工具调用」后，模型输出 <tool>{...}</tool> 标记即由本 APK 真实执行并把结果附在回复后。\n"
+            + "当前工具数：" + Tools.ALL.size() + "　声明 schema 也可从 API 的 /v1/tools 取。");
+        final CheckBox cb = new CheckBox(this);
+        cb.setText("对话内启用自动工具调用");
+        cb.setChecked(pref.getBoolean("useTools", true)); cb.setTextColor(txt());
+        content.addView(cb);
+        content.addView(button("保存开关", new View.OnClickListener() { public void onClick(View v) {
+            pref.edit().putBoolean("useTools", cb.isChecked()).apply(); toast("已保存");
+        }}));
+        cardTitle("点工具直接执行");
+        for (final Tools.T t : Tools.ALL) {
+            final EditText e = input(t.name + " 的参数 args（可留空）", "", InputType.TYPE_CLASS_TEXT);
+            Button b = button("🔧 " + t.name + " — " + t.desc, new View.OnClickListener() {
+                public void onClick(View v) {
+                    final String r = Tools.execute(MainActivity.this, t.name, e.getText().toString());
+                    new AlertDialog.Builder(MainActivity.this).setTitle(t.name + " 执行结果")
+                        .setMessage(r.length() > 4000 ? r.substring(0,4000) : r)
+                        .setPositiveButton("复制", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) { copy(t.name, r); }
+                        }).setNegativeButton("关闭", null).show();
+                    String risk = Security.riskHint(e.getText().toString());
+                    if (risk.length() > 0) toast(risk);
+                }
+            });
+            b.setTextSize(11);
+        }
+        content.addView(button("复制工具 schema（OpenAI tools 格式）", new View.OnClickListener() {
+            public void onClick(View v) { copy("工具 schema", Tools.schemaJson()); }
+        }));
+        cardText("执行红线（IRIDIS 思路）：支付 / 转账 / 删除 / 发送 / 安装 / 密码 / 银行卡 类词会提示确认；GUI 屏幕操控与真实支付动作本 APK 不实现。");
+    }
+
+    // ---------------- 7 知识库 ----------------
+    private void pageKnowledge() {
+        cardTitle("本地知识库");
+        cardText("对应 IRIDIS 的 knowledge/ 与 FTS 检索、Box 的文档分析。文本存应用私有目录，关键词打分检索后自动拼进系统提示词，全程离线。");
+        final CheckBox cb = new CheckBox(this);
+        cb.setText("对话时自动引用知识库");
+        cb.setChecked(pref.getBoolean("useKnowledge", true)); cb.setTextColor(txt());
+        content.addView(cb);
+        content.addView(button("保存开关", new View.OnClickListener() { public void onClick(View v) {
+            pref.edit().putBoolean("useKnowledge", cb.isChecked()).apply(); toast("已保存");
+        }}));
+        final EditText etName = input("资料名称", "我的笔记", InputType.TYPE_CLASS_TEXT);
+        final EditText etText = input("粘贴资料内容", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        content.addView(button("添加到知识库", new View.OnClickListener() { public void onClick(View v) {
+            String x = etText.getText().toString();
+            if (x.length() < 10) { toast("内容太短"); return; }
+            String n = Knowledge.add(MainActivity.this, etName.getText().toString(), x);
+            toast(n.length()>0 ? "已添加：" + n : "添加失败"); showPage();
+        }}));
+        final EditText etQ = input("检索关键词", "量化 模型", InputType.TYPE_CLASS_TEXT);
+        final TextView tvK = cardText("检索结果会显示在这里");
+        content.addView(button("检索知识库", new View.OnClickListener() { public void onClick(View v) {
+            List<String> r = Knowledge.search(MainActivity.this, etQ.getText().toString(), 3);
+            StringBuilder b = new StringBuilder("命中 " + r.size() + " 段：\n");
+            for (String x : r) b.append("---\n").append(x).append('\n');
+            if (r.isEmpty()) b.append("没有相关内容，先添加资料。");
+            tvK.setText(b.toString());
+        }}));
+        cardTitle("已存资料（" + Knowledge.files(this).size() + " 个）");
+        for (final File f : Knowledge.files(this)) {
+            Button b = button("· " + f.getName(), new View.OnClickListener() { public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle(f.getName())
+                    .setMessage(Knowledge.read(MainActivity.this, f).length() > 3000
+                        ? Knowledge.read(MainActivity.this, f).substring(0,3000) : Knowledge.read(MainActivity.this, f))
+                    .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { f.delete(); toast("已删除"); showPage(); }
+                    }).setNegativeButton("关闭", null).show();
+            }});
+            b.setTextSize(11); content.addView(b);
+        }
+        content.addView(button("API 检索示例地址", new View.OnClickListener() { public void onClick(View v) {
+            copy("知识库接口", "http://127.0.0.1:" + AiService.port + "/v1/knowledge?q=量化");
+        }}));
+    }
+
+    // ---------------- 11 安全 ----------------
+    private void pageSecurity() {
+        cardTitle("安全与隐私（Box 式）");
+        cardText("所有推理与会话默认留在手机本地。可加 PIN 锁、防截屏、AES 加密导出；提示词进入日志与持久化前会过滤控制字符。");
+        final EditText etPin = input("设置 4–8 位 PIN（留空则清除）", "", InputType.TYPE_CLASS_NUMBER);
+        content.addView(button("保存 PIN", new View.OnClickListener() { public void onClick(View v) {
+            String x = etPin.getText().toString().trim();
+            if (x.length() > 0 && (x.length() < 4 || x.length() > 8)) { toast("需 4–8 位"); return; }
+            Security.setPin(MainActivity.this, x);
+            toast(x.length()==0 ? "PIN 已清除" : "PIN 已设置（存 SHA-256 摘要）"); showPage();
+        }}));
+        cardText("当前：" + (Security.hasPin(this) ? "已设置 PIN" : "未设置 PIN"));
+        final CheckBox cbSec = new CheckBox(this);
+        cbSec.setText("防截屏 / 隐藏最近任务缩略图（FLAG_SECURE）");
+        cbSec.setChecked(Security.secureFlag); cbSec.setTextColor(txt());
+        content.addView(cbSec);
+        content.addView(button("应用防截屏设置", new View.OnClickListener() { public void onClick(View v) {
+            Security.secureFlag = cbSec.isChecked();
+            if (Security.secureFlag) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            toast(Security.secureFlag ? "已开启防截屏" : "已关闭");
+        }}));
+        if (Security.hasPin(this)) {
+            content.addView(button("AES 加密导出当前会话", new View.OnClickListener() { public void onClick(View v) {
+                if (CURRENT == null) { toast("没有会话"); return; }
+                String enc = Security.encrypt(ChatStore.toJson(CURRENT), etPin.getText().toString().trim());
+                if (enc.length() == 0) { toast("加密失败，检查 PIN"); return; }
+                copy("AES 加密会话", enc);
+                toast("已复制密文，解密请用同一 PIN");
+            }}));
+            final EditText etEnc = input("粘贴密文解密", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            content.addView(button("解密并复制明文", new View.OnClickListener() { public void onClick(View v) {
+                String d = Security.decrypt(etEnc.getText().toString().trim(), etPin.getText().toString().trim());
+                if (d.length()==0) { toast("解密失败，PIN 不对或密文损坏"); return; }
+                copy("解密结果", d); toast("已解密");
+            }}));
+        }
+        content.addView(button("锁定应用（需 PIN）", new View.OnClickListener() { public void onClick(View v) {
+            if (!Security.hasPin(MainActivity.this)) { toast("先设置 PIN"); return; }
+            Security.locked = true; showPinDialog();
+        }}));
+        cardTitle("提示词净化演示");
+        final EditText etS = input("输入含控制字符的文本", "你好\u0001世界", InputType.TYPE_CLASS_TEXT);
+        content.addView(button("净化并检测敏感词", new View.OnClickListener() { public void onClick(View v) {
+            String x = Security.sanitize(etS.getText().toString());
+            String r = Security.riskHint(x);
+            toast("净化后：" + x + (r.length()>0 ? "　" + r : ""));
+        }}));
+    }
+    private void showPinDialog() {
+        final EditText e = new EditText(this);
+        e.setHint("输入 PIN 解锁"); e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setPadding(dp(16), dp(12), dp(16), dp(12)); e.setTextColor(txt());
+        new AlertDialog.Builder(this).setTitle("端侧 AI 中枢已锁定").setView(e).setCancelable(false)
+            .setPositiveButton("解锁", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (Security.checkPin(MainActivity.this, e.getText().toString().trim())) {
+                        Security.locked = false; toast("已解锁"); showPage();
+                    } else { toast("PIN 错误"); showPinDialog(); }
+                }
+            }).show();
+    }
+
+    // ---------------- 12 项目档案 ----------------
+    private void pageSources() {
+        cardTitle("整合来源 · " + Sources.ALL.length + " 个项目 / 模型");
+        cardText("每张卡写清仓库、许可证、技术栈、代表能力、本 APK 落点与边界。点卡片复制 GitHub 地址。\n"
+            + "说明：这些项目技术栈（RN / Compose / C++ / TVM / Python）与许可证（AGPL、EUPL、自定义）互不相同，"
+            + "二进制无法整体合并；本 APK 是能力整合的独立实现，不内嵌它们的二进制。");
+        for (final Sources.S x : Sources.ALL) {
+            TextView t = cardText(x.card());
+            t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                copy(x.name, "https://github.com/" + x.repo);
+            }});
+        }
+        content.addView(button("复制全部仓库清单", new View.OnClickListener() { public void onClick(View v) {
+            StringBuilder b = new StringBuilder();
+            for (Sources.S x : Sources.ALL) b.append(x.name).append("  ").append(x.repo).append('\n');
+            copy("九项目仓库清单", b.toString());
+        }}));
     }
 
     // ---------------- UI 工具 ----------------

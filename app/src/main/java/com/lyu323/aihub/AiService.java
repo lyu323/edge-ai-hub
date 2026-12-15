@@ -8,7 +8,7 @@ import java.io.*;
 import java.net.*;
 import java.util.*;
 
-/** 把手机变成「运行端」：前台服务常驻 + OpenAI 兼容本地 API，由内置 llama.cpp 引擎回答。 */
+/** 运行端：前台常驻 + OpenAI / Ollama 双兼容 API，由内置 llama.cpp 引擎回答。 */
 public class AiService extends Service {
     public static volatile boolean running = false;
     public static volatile int port = 8080;
@@ -44,7 +44,6 @@ public class AiService extends Service {
             nm.createNotificationChannel(c);
         }
     }
-
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (i != null) {
             port = i.getIntExtra("port", 8080);
@@ -53,14 +52,12 @@ public class AiService extends Service {
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, CH) : new Notification.Builder(this);
-        Notification n = b.setContentTitle("端侧AI中枢 · 本地模型服务")
+        startForeground(1, b.setContentTitle("端侧AI中枢 · 本地模型服务")
             .setContentText("端口 " + port + "　" + lanHint())
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setOngoing(true).build();
-        startForeground(1, n);
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setOngoing(true).build());
         start();
         return START_STICKY;
     }
-
     private void start() {
         stop();
         try {
@@ -111,28 +108,41 @@ public class AiService extends Service {
             requestCount++;
             log(method + " " + path + "　来自 " + s.getInetAddress().getHostAddress());
             String p = path.split("\\?")[0];
-            if ("OPTIONS".equals(method)) {
-                write(s, 204, "text/plain", "");
-            } else if ("POST".equals(method) && "/v1/completions".equals(p)) {
-                chat(s, payload, true);
-            } else if ("POST".equals(method) && "/v1/chat/completions".equals(p)) chat(s, payload, false);
+            if ("OPTIONS".equals(method)) write(s, 204, "text/plain", "");
+            else if ("POST".equals(method) && "/v1/chat/completions".equals(p)) chat(s, payload, false, false);
+            else if ("POST".equals(method) && "/v1/completions".equals(p)) chat(s, payload, true, false);
+            else if ("POST".equals(method) && "/api/chat".equals(p)) chat(s, payload, false, true);
+            else if ("POST".equals(method) && "/api/generate".equals(p)) chat(s, payload, true, true);
+            else if ("POST".equals(method) && "/v1/tools/execute".equals(p)) {
+                String n = Tools.field(payload, "name"), a = Tools.field(payload, "args");
+                write(s, 200, "application/json; charset=utf-8",
+                    "{\"tool\":" + Router.json(n) + ",\"result\":" + Router.json(Tools.execute(this, n, a)) + "}");
+            }
             else if ("/v1/models".equals(p)) write(s, 200, "application/json; charset=utf-8", modelsJson());
+            else if ("/v1/tools".equals(p)) write(s, 200, "application/json; charset=utf-8", Tools.schemaJson());
             else if ("/v1/projects".equals(p)) write(s, 200, "application/json; charset=utf-8", projectsJson());
+            else if ("/v1/sources".equals(p)) write(s, 200, "application/json; charset=utf-8", sourcesJson());
             else if ("/v1/engine/status".equals(p)) write(s, 200, "application/json; charset=utf-8", statusJson());
-            else if ("/".equals(p) || "/help".equals(p)) {
-                String html = "<html><head><meta charset='utf-8'><title>端侧AI中枢</title></head>"
-                    + "<body style='font-family:sans-serif;padding:24px;background:#10141c;color:#e8eef7'>"
-                    + "<h2>端侧AI中枢 · 本地大模型 API</h2><p>内置 llama.cpp 引擎，局域网设备可直接调用。</p>"
-                    + "<pre>GET  /v1/models\nGET  /v1/projects\nGET  /v1/engine/status\n"
-                    + "POST /v1/chat/completions  {\"messages\":[{\"role\":\"user\",\"content\":\"...\"}],\"stream\":false}</pre>"
-                    + "<p>OpenAI 兼容，支持 stream=true 的 SSE 流式输出。</p></body></html>";
-                write(s, 200, "text/html; charset=utf-8", html);
-            } else write(s, 404, "application/json; charset=utf-8", "{\"error\":\"未知接口\"}");
+            else if ("/api/tags".equals(p)) write(s, 200, "application/json; charset=utf-8", tagsJson());
+            else if ("/api/version".equals(p)) write(s, 200, "application/json; charset=utf-8", "{\"version\":\"aihub-4.0\"}");
+            else if ("/health".equals(p)) write(s, 200, "application/json; charset=utf-8", healthJson());
+            else if ("/metrics".equals(p)) write(s, 200, "text/plain; version=0.0.4; charset=utf-8", metricsText());
+            else if ("/v1/knowledge".equals(p)) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]q=([^&]*)").matcher(path);
+                String q = m.find() ? URLDecoder.decode(m.group(1), "UTF-8") : "";
+                StringBuilder b = new StringBuilder("{\"count\":0,\"fragments\":[");
+                List<String> r = Knowledge.search(this, q, 3);
+                for (int i=0;i<r.size();i++) { if (i>0) b.append(','); b.append(Router.json(r.get(i))); }
+                b.append("],\"count\":").append(r.size()).append('}');
+                write(s, 200, "application/json; charset=utf-8", b.toString());
+            }
+            else if ("/".equals(p) || "/help".equals(p)) write(s, 200, "text/html; charset=utf-8", helpHtml());
+            else write(s, 404, "application/json; charset=utf-8", "{\"error\":\"未知接口\"}");
         } catch (Exception e) { log("连接异常：" + e.getMessage()); }
         finally { try { s.close(); } catch (Exception ignored) {} }
     }
 
-    private void chat(final Socket s, String payload, final boolean rawMode) throws IOException {
+    private void chat(final Socket s, String payload, final boolean rawMode, final boolean ollama) throws IOException {
         String prompt;
         if (rawMode) {
             int pi = payload.indexOf("\"prompt\":");
@@ -156,11 +166,16 @@ public class AiService extends Service {
         }
         if (prompt.length() == 0) prompt = "介绍一下端侧大模型";
         if (!rawMode && !prompt.startsWith("系统：")) prompt = MainActivity.cfg().system + "\n\n" + prompt;
+        if (payload.contains("\"tools\"") || payload.contains("\"tool_choice\""))
+            prompt += Tools.toolInstruction();
+        prompt = Security.sanitize(prompt);
+
         int maxT = 128;
-        int mi = payload.indexOf("\"max_tokens\":");
+        int mi = payload.indexOf(ollama ? "\"num_predict\":" : "\"max_tokens\":");
         if (mi > 0) {
             StringBuilder d = new StringBuilder();
-            for (int i = mi + 13; i < payload.length(); i++) {
+            int st = mi + (ollama ? 14 : 13);
+            for (int i = st; i < payload.length(); i++) {
                 char c = payload.charAt(i);
                 if (Character.isDigit(c)) d.append(c); else break;
             }
@@ -176,11 +191,11 @@ public class AiService extends Service {
         c.maxTokens = maxT;
         long ts = System.currentTimeMillis() / 1000;
         String id = "chatcmpl-" + ts;
-        if (stream) {
+        if (stream && !ollama) {
             final OutputStream os = s.getOutputStream();
             os.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"
-                + "Cache-Control: no-cache\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n")
-                .getBytes("UTF-8"));
+                + "Cache-Control: no-cache\r\nConnection: close\r\n"
+                + "Access-Control-Allow-Origin: *\r\n\r\n").getBytes("UTF-8"));
             LlamaEngine.streamCb = new LlamaEngine.Callback() {
                 public void onToken(String piece) {
                     try {
@@ -195,28 +210,61 @@ public class AiService extends Service {
                 public void onToken(String p) {}
             });
             LlamaEngine.streamCb = null;
-            os.write(("data: {\"id\":\"" + id + "\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
-                .getBytes("UTF-8"));
+            os.write(("data: {\"id\":\"" + id + "\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],"
+                + "\"usage\":{\"completion_tokens\":" + st.tokens + "}}\n\n").getBytes("UTF-8"));
             os.write("data: [DONE]\n\n".getBytes("UTF-8")); os.flush(); os.close();
             tokenCount += st.tokens;
             log("流式完成 " + st.tokens + " token，" + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s");
+        } else if (stream && ollama) {
+            final OutputStream os = s.getOutputStream();
+            os.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\n"
+                + "Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n").getBytes("UTF-8"));
+            final String[] acc = { "" };
+            LlamaEngine.Stat st = LlamaEngine.generate(prompt, c, new LlamaEngine.Callback() {
+                public void onToken(String p) {
+                    try {
+                        acc[0] += p;
+                        String line = "{\"model\":\"aihub-local\",\"created_at\":\"" + iso() + "\",\"message\":"
+                            + "{\"role\":\"assistant\",\"content\":" + Router.json(p) + "},\"done\":false}\n";
+                        os.write(line.getBytes("UTF-8")); os.flush();
+                    } catch (Exception ignored) {}
+                }
+            });
+            os.write(("{\"model\":\"aihub-local\",\"created_at\":\"" + iso() + "\",\"done\":true,"
+                + "\"eval_count\":" + st.tokens + ",\"total_duration\":" + (st.prefillMs+st.decodeMs)*1000000L
+                + "}\n").getBytes("UTF-8"));
+            os.flush(); os.close();
+            tokenCount += st.tokens;
+            log("Ollama 流式完成 " + st.tokens + " token");
         } else {
             final StringBuilder ans = new StringBuilder();
             LlamaEngine.Stat st = LlamaEngine.generate(prompt, c, new LlamaEngine.Callback() {
                 public void onToken(String p) { ans.append(p); }
             });
-            String json = "{\"id\":\"" + id + "\",\"object\":\"chat.completion\",\"created\":" + ts
-                + ",\"model\":\"aihub-local\",\"engine\":\"内置 llama.cpp\""
-                + ",\"usage\":{\"completion_tokens\":" + st.tokens + ",\"prefill_ms\":" + st.prefillMs
-                + ",\"decode_ms\":" + st.decodeMs + "}"
-                + ",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
-                + Router.json(ans.toString()) + "},\"finish_reason\":\"stop\"}]}";
+            String extra = Tools.resolve(this, ans.toString());
+            String content = ans.toString() + extra;
+            String json;
+            if (ollama) {
+                json = "{\"model\":\"aihub-local\",\"created_at\":\"" + iso() + "\",\"message\":{\"role\":\"assistant\","
+                    + "\"content\":" + Router.json(content) + "},\"done\":true,\"eval_count\":" + st.tokens
+                    + ",\"prompt_eval_count\":0,\"total_duration\":" + (st.prefillMs+st.decodeMs)*1000000L + "}";
+            } else {
+                json = "{\"id\":\"" + id + "\",\"object\":\"chat.completion\",\"created\":" + ts
+                    + ",\"model\":\"aihub-local\",\"engine\":\"内置 llama.cpp\""
+                    + ",\"usage\":{\"completion_tokens\":" + st.tokens + ",\"prefill_ms\":" + st.prefillMs
+                    + ",\"decode_ms\":" + st.decodeMs + "}"
+                    + ",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
+                    + Router.json(content) + "},\"finish_reason\":\"stop\"}]}";
+            }
             write(s, 200, "application/json; charset=utf-8", json);
             tokenCount += st.tokens;
             log("回复完成 " + st.tokens + " token，" + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s");
         }
     }
 
+    private static String iso() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date());
+    }
     private static String extractQuoted(String src, int from) {
         int q = src.indexOf('"', from);
         if (q < 0) return null;
@@ -239,23 +287,77 @@ public class AiService extends Service {
         }
         return b.append("]}").toString();
     }
+    private String tagsJson() {
+        StringBuilder b = new StringBuilder("{\"models\":[");
+        List<java.io.File> fs = Downloader.local(this);
+        for (int i=0;i<fs.size();i++) {
+            if (i>0) b.append(',');
+            b.append("{\"name\":").append(Router.json(fs.get(i).getName()))
+             .append(",\"model\":").append(Router.json(fs.get(i).getName()))
+             .append(",\"size\":").append(fs.get(i).length())
+             .append(",\"details\":{\"family\":\"gguf\",\"format\":\"gguf\"}}");
+        }
+        return b.append("]}").toString();
+    }
+    private String sourcesJson() {
+        StringBuilder b = new StringBuilder("{\"count\":").append(Sources.ALL.length).append(",\"sources\":[");
+        for (int i=0;i<Sources.ALL.length;i++) {
+            if (i>0) b.append(',');
+            Sources.S x = Sources.ALL[i];
+            b.append("{\"name\":").append(Router.json(x.name))
+             .append(",\"repo\":").append(Router.json(x.repo))
+             .append(",\"license\":").append(Router.json(x.license))
+             .append(",\"format\":").append(Router.json(x.format)).append('}');
+        }
+        return b.append("]}").toString();
+    }
     private String projectsJson() {
         StringBuilder b = new StringBuilder("{\"count\":").append(Projects.ALL.length).append(",\"projects\":[");
-        for (int i = 0; i < Projects.ALL.length; i++) {
-            if (i > 0) b.append(',');
+        for (int i=0;i<Projects.ALL.length;i++) {
+            if (i>0) b.append(',');
             b.append("{\"name\":").append(Router.json(Projects.ALL[i].name))
              .append(",\"repo\":").append(Router.json(Projects.ALL[i].repo)).append('}');
         }
         return b.append("]}").toString();
     }
     private String statusJson() {
-        return "{\"service\":\"端侧AI中枢\",\"running\":" + running + ",\"port\":" + port
+        return "{\"service\":\"端侧AI中枢\",\"version\":\"4.0\",\"running\":" + running + ",\"port\":" + port
             + ",\"model_loaded\":" + LlamaEngine.loaded
             + ",\"model\":" + Router.json(new File(LlamaEngine.loadedPath).getName())
-            + ",\"engine\":\"内置 llama.cpp" + "（" + Build.SUPPORTED_ABIS[0] + "）"
-            + "\",\"project_count\":" + Projects.ALL.length
+            + ",\"engine\":\"内置 llama.cpp（" + Build.SUPPORTED_ABIS[0] + "）"
+            + "\",\"integrated_sources\":" + Sources.ALL.length
+            + ",\"tools\":" + Tools.ALL.size()
             + ",\"downloadable_models\":" + Catalog.PICK.length
             + ",\"requests\":" + requestCount + ",\"generated_tokens\":" + tokenCount + "}";
+    }
+    private String healthJson() {
+        return "{\"status\":\"" + (LlamaEngine.loaded ? "ok" : "no_model") + "\",\"service\":\"aihub\""
+            + ",\"port\":" + port + ",\"uptime_requests\":" + requestCount + "}";
+    }
+    private String metricsText() {
+        return "# HELP aihub_requests_total 处理的 API 请求数\n"
+            + "# TYPE aihub_requests_total counter\naihub_requests_total " + requestCount + "\n"
+            + "# HELP aihub_tokens_generated_total 生成的 token 数\n"
+            + "# TYPE aihub_tokens_generated_total counter\naihub_tokens_generated_total " + tokenCount + "\n"
+            + "# HELP aihub_model_loaded 模型是否加载\n"
+            + "# TYPE aihub_model_loaded gauge\naihub_model_loaded " + (LlamaEngine.loaded ? 1 : 0) + "\n"
+            + "# HELP aihub_up 服务是否运行\n"
+            + "# TYPE aihub_up gauge\naihub_up " + (running ? 1 : 0) + "\n";
+    }
+    private String helpHtml() {
+        return "<html><head><meta charset='utf-8'><title>端侧AI中枢</title></head>"
+            + "<body style='font-family:sans-serif;padding:24px;background:#10141c;color:#e8eef7;line-height:1.7'>"
+            + "<h2>端侧 AI 中枢 v4.0 · 九项目整合版</h2>"
+            + "<p>内置 llama.cpp 引擎，OpenAI / Ollama 双兼容，局域网内任意设备可直接调用。</p>"
+            + "<pre>POST /v1/chat/completions   OpenAI 对话（stream / tools）\n"
+            + "POST /v1/completions        原始补全\n"
+            + "POST /api/chat              Ollama 对话（stream 为 NDJSON）\n"
+            + "POST /api/generate          Ollama 生成\n"
+            + "POST /v1/tools/execute      执行本地工具 {\"name\",\"args\"}\n"
+            + "GET  /v1/models  /v1/tools  /v1/sources  /v1/projects\n"
+            + "GET  /v1/engine/status  /api/tags  /api/version\n"
+            + "GET  /health  /metrics  /v1/knowledge?q=关键词</pre>"
+            + "<p>支持 CORS 预检、Bearer 令牌、SSE 流式、usage 统计、Prometheus 指标。</p></body></html>";
     }
     private String lanHint() {
         try {
