@@ -172,6 +172,10 @@ public class MainActivity extends Activity {
         }));
         tvChat = cardText("回复会显示在这里");
         tvChatStat = cardText("");
+        final TextView tvSelf = cardText("");
+        content.addView(button("引擎自检（排查无回复）", new View.OnClickListener() {
+            public void onClick(View v) { engineSelfTest(tvSelf); }
+        }));
         if (CURRENT != null && !CURRENT.turns.isEmpty()) {
             StringBuilder h = new StringBuilder("最近会话回顾：\n");
             int st = Math.max(0, CURRENT.turns.size()-3);
@@ -184,26 +188,57 @@ public class MainActivity extends Activity {
     private void doChat() {
         final String q = etChat.getText().toString().trim();
         if (q.length() == 0) { toast("先输入问题"); return; }
-        if (!LlamaEngine.loaded) { toast("请先在模型中心加载一个 GGUF 模型"); page = 1; showPage(); return; }
+        if (!LlamaEngine.loaded) {
+            toast("请先在模型中心加载一个 GGUF 模型");
+            tvChatStat.setText("未加载模型：先去「模型中心」下载并加载一个 GGUF，否则不会有任何回复。");
+            return;
+        }
+        if (LlamaEngine.isBusy()) { toast("引擎正在生成，可点「停止生成」"); return; }
         String sys = CFG.system;
         if (pref.getBoolean("useKnowledge", true)) sys += Knowledge.context(this, q);
         if (pref.getBoolean("useTools", true)) sys += Tools.toolInstruction();
         final String full = Security.sanitize(sys + "\n\n用户：" + q + "\n\n助手：");
-        tvChat.setText(""); tvChatStat.setText("生成中…");
+        tvChat.setText(""); tvChatStat.setText("生成中…（若 20 秒无字，见下方诊断）");
         btnSend.setEnabled(false);
+        final long[] lastToken = { System.currentTimeMillis() };
+        final boolean[] watchdogFired = { false };
+        final android.os.Handler wd = new android.os.Handler(getMainLooper());
+        final Runnable watchdog = new Runnable() { public void run() {
+            if (LlamaEngine.isBusy() && !watchdogFired[0]
+                    && System.currentTimeMillis() - lastToken[0] > 20000) {
+                watchdogFired[0] = true;
+                tvChatStat.setText("⚠ 引擎 20 秒未吐字\n可能：模型文件不完整 / 量化格式不支持 / 内存不足 / 上下文过大\n"
+                    + "建议：换 0.5B 级 Q4_K_M 模型，把上下文降到 1024，然后点「引擎自检」");
+            }
+            if (LlamaEngine.isBusy()) wd.postDelayed(this, 4000);
+        }};
+        wd.postDelayed(watchdog, 5000);
         new Thread(new Runnable() { public void run() {
             final StringBuilder acc = new StringBuilder();
             final LlamaEngine.Stat st = LlamaEngine.generate(full, CFG, new LlamaEngine.Callback() {
-                public void onToken(final String p) { runOnUiThread(new Runnable() { public void run() {
-                    acc.append(p); tvChat.setText(acc.toString());
-                }}); }
+                public void onToken(final String p) {
+                    lastToken[0] = System.currentTimeMillis();
+                    runOnUiThread(new Runnable() { public void run() {
+                        acc.append(p); tvChat.setText(acc.toString());
+                    }});
+                }
             });
             runOnUiThread(new Runnable() { public void run() {
+                wd.removeCallbacks(watchdog);
                 String toolOut = pref.getBoolean("useTools", true) ? Tools.resolve(MainActivity.this, acc.toString()) : "";
                 if (toolOut.length() > 0) tvChat.append(toolOut);
-                tvChatStat.setText("引擎：内置 llama.cpp　" + st.tokens + " token　预填充 " + st.prefillMs
+                String stat = "引擎：内置 llama.cpp　" + st.tokens + " token　预填充 " + st.prefillMs
                     + " ms　解码 " + st.decodeMs + " ms　" + String.format(Locale.CHINA, "%.1f", st.tokPerSec)
-                    + " tok/s　" + st.why);
+                    + " tok/s　" + st.why;
+                if (acc.length() == 0) {
+                    tvChat.setText("［本次没有生成任何内容］");
+                    stat += "\n\n诊断：\n" + LlamaEngine.info()
+                        + "\n模型：" + (LlamaEngine.loadedPath.length()>0 ? new File(LlamaEngine.loadedPath).getName() : "无")
+                        + "\n上下文=" + CFG.ctx + "　线程=" + CFG.threads + "　batch=" + CFG.batch
+                        + "\n结束原因=" + st.why
+                        + "\n建议：换 Q4_K_M 的 0.5B 级模型、上下文改 1024、重启 App 后重载模型，或点「引擎自检」。";
+                }
+                tvChatStat.setText(stat);
                 btnSend.setEnabled(true);
                 if (acc.length() > 0 && CURRENT != null) {
                     CURRENT.turns.add(new String[]{ q, acc.toString() + toolOut });
@@ -213,6 +248,28 @@ public class MainActivity extends Activity {
             }});
         }}).start();
     }
+
+    /** 引擎自检：用最小参数跑 8 token，快速判断引擎与模型是否健康。 */
+    private void engineSelfTest(final TextView out) {
+        if (!LlamaEngine.loaded) { out.setText("自检失败：尚未加载模型"); return; }
+        if (LlamaEngine.isBusy()) { out.setText("自检失败：引擎正忙"); return; }
+        out.setText("自检中…");
+        new Thread(new Runnable() { public void run() {
+            LlamaEngine.Cfg c = new LlamaEngine.Cfg();
+            c.ctx = 512; c.batch = 128; c.threads = Math.max(2, Runtime.getRuntime().availableProcessors()/2);
+            c.maxTokens = 8; c.temp = 0.1f;
+            final StringBuilder a = new StringBuilder();
+            final LlamaEngine.Stat st = LlamaEngine.generate("你好，请说一句话。", c,
+                new LlamaEngine.Callback() { public void onToken(String p) { a.append(p); } });
+            runOnUiThread(new Runnable() { public void run() {
+                out.setText("自检结果：" + st.tokens + " token / " + st.prefillMs + "ms 预填充 / "
+                    + String.format(Locale.CHINA,"%.1f",st.tokPerSec) + " tok/s / " + st.why
+                    + "\n输出：" + (a.length()==0 ? "（空）" : a.toString())
+                    + "\n" + LlamaEngine.info().replace('\n', ' '));
+            }});
+        }}).start();
+    }
+
     private void pickPersona() {
         final String[][] p = Catalog.PERSONAS;
         String[] names = new String[p.length];
@@ -616,7 +673,71 @@ public class MainActivity extends Activity {
                     + "-d '{\"messages\":[{\"role\":\"user\",\"content\":\"你好，自我介绍\"}],\"stream\":false}'");
             }
         }));
+        cardTitle("内网穿透自检");
+        cardText("填好穿透后给你的公网域名/地址（如 abc.natappfree.cc 或 https://xxx.cpolar.cn），点自检会依次探测本机、局域网、穿透域名与带路径接口，直接告诉你卡在哪一步。\n"
+            + "穿透客户端里映射的本地端口要与上方「端口」一致；健康检查 /health、/ping 不需要令牌。\n"
+            + "当前绑定：0.0.0.0:" + AiService.port + "　运行=" + AiService.running
+            + "　最近错误：" + (AiService.lastError.length()>0 ? AiService.lastError : "无"));
+        final EditText etTunnel = input("穿透域名 / 公网地址", pref.getString("tunnel", ""), InputType.TYPE_CLASS_TEXT);
+        final TextView tvDiag = cardText("自检结果会显示在这里");
+        content.addView(button("① 四步自检（本机/局域网/穿透/带路径）", new View.OnClickListener() {
+            public void onClick(View v) {
+                String b = etTunnel.getText().toString().trim();
+                pref.edit().putString("tunnel", b).apply();
+                tvDiag.setText("自检中…\n");
+                NetDiag.run(b, AiService.serviceKey, new NetDiag.Callback() {
+                    public void onStep(final String x) { runOnUiThread(new Runnable() { public void run() {
+                        tvDiag.setText(tvDiag.getText().toString() + x);
+                    }}); }
+                });
+            }
+        }));
+        content.addView(button("② 穿透域名对话测试（POST 中文）", new View.OnClickListener() {
+            public void onClick(View v) {
+                String b = etTunnel.getText().toString().trim();
+                if (b.length()==0) { toast("先填穿透域名"); return; }
+                tvDiag.setText(tvDiag.getText() + "\n");
+                NetDiag.chatTest(b, AiService.serviceKey, new NetDiag.Callback() {
+                    public void onStep(final String x) { runOnUiThread(new Runnable() { public void run() {
+                        tvDiag.setText(tvDiag.getText().toString() + x);
+                    }}); }
+                });
+            }
+        }));
+        content.addView(button("③ 复制穿透地址 curl 示例", new View.OnClickListener() {
+            public void onClick(View v) {
+                String b = NetDiag.normalize(etTunnel.getText().toString().trim());
+                if (b.length()==0) { toast("先填穿透域名"); return; }
+                String auth = AiService.serviceKey.length()>0
+                    ? " -H 'Authorization: Bearer " + AiService.serviceKey + "'" : "";
+                copy("穿透 curl", "curl -s " + b + "/v1/chat/completions -H 'Content-Type: application/json'"
+                    + auth + " -d '{"messages":[{"role":"user","content":"你好"}],"stream":false}'");
+            }
+        }));
+        content.addView(button("④ 复制诊断接口地址", new View.OnClickListener() {
+            public void onClick(View v) {
+                String b = NetDiag.normalize(etTunnel.getText().toString().trim());
+                copy("诊断接口", (b.length()>0 ? b : "http://127.0.0.1:" + AiService.port) + "/v1/diag");
+            }
+        }));
         tvLog = cardText("服务日志：\n" + (AiService.lastLog.length()>0 ? AiService.lastLog : "尚无日志"));
+        content.addView(button("刷新服务日志", new View.OnClickListener() { public void onClick(View v) {
+            tvLog.setText(AiService.accessLog.toString()); toast("已刷新");
+        }}));
+        content.addView(button("⑤ 关闭电池优化（防息屏后穿透断连）", new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception e) {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+                    catch (Exception e2) { toast("无法打开设置，请手动把本应用设为「允许后台运行」"); }
+                }
+            }
+        }));
+        cardText("vivo/国内 ROM 提示：服务是前台服务 + CPU 唤醒锁，但仍建议把本应用加入「允许后台高耗电 / 电池优化白名单 / 自启动」，"
+            + "否则锁屏几分钟后穿透可能断连。");
     }
     private void startSvc() {
         String p = etPort.getText().toString().trim(); if (p.length()==0) p="8080";
@@ -718,13 +839,15 @@ public class MainActivity extends Activity {
             }
         }));
         cardTitle("关于与帮助");
-        cardText("端侧 AI 中枢 v4.0 · 九项目整合版\n"
+        cardText("端侧 AI 中枢 v4.1 · 九项目整合修复版\n"
             + "内置 llama.cpp 原生引擎（arm64-v8a，CPU/NEON/DotProd），纯 Java + C，零第三方库。\n\n"
             + "三步上手：\n① 模型中心下载一款 GGUF（建议 WiFi，先从 0.5B 试起）\n"
             + "② 下完点加载 → 回对话页直接聊，飞行模式也能用\n③ 想给别的设备供算力，去本地服务页启动并复制地址\n\n"
             + "内存参考：2–4GB 用 270M/0.5B/0.6B；6GB 用 1.5B 级；8GB 用 3B 级；12GB+ 再试 7B/8B。\n"
             + "模型权重不打包进 APK（数百 MB 到数 GB），由应用内下载器获取。\n"
-            + "14 个来源项目技术栈与许可证不同（AGPL/EUPL/非商业等），本 APK 是能力整合的独立实现，不内嵌它们的二进制。");
+            + "14 个来源项目技术栈与许可证不同（AGPL/EUPL/非商业等），本 APK 是能力整合的独立实现，不内嵌它们的二进制。\n\n"
+            + "v4.1 修复：固定签名密钥（不再每次构建换证书）；HTTP 改为字节级解析（中文请求体不再卡死）；"
+            + "兼容穿透代理的绝对 URI 与 chunked；健康检查免令牌；对话加看门狗与引擎自检；新增穿透四步自检与电池优化引导。");
         content.addView(button("复制 GitHub 仓库地址", new View.OnClickListener() {
             public void onClick(View v) { copy("仓库", "https://github.com/lyu323/edge-ai-hub"); }
         }));

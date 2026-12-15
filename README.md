@@ -27,3 +27,9 @@
 GitHub Actions：Android NDK 27 + CMake + build-tools（aapt2 / d8 / zipalign / apksigner）全自动编译签名，纯 Java + C，零第三方库。
 
 模型权重不打包进 APK（数百 MB 到数 GB），由应用内下载器获取。本 APK 是能力整合的独立实现，不内嵌上述项目的二进制；各项目许可证与商用限制请以其仓库原文为准。
+
+## v4.1 修复（2026-12-15）
+1. **签名冲突**：构建流程原本每次 `keytool -genkeypair` 新生成 keystore，导致同包名 APK 证书不一致、vivo 报「软件包冲突 / 开发者签名有异常」。现把固定密钥 `signing/aihub.jks` 提交进仓库，所有构建共用，并在 CI 打印证书 SHA-256 指纹；版本升至 4.1.0 (versionCode 5)。**已装旧版的用户需卸载一次**，之后可永久覆盖升级。
+2. **内网穿透无法访问**：HTTP 请求解析从 `BufferedReader`(char/UTF-8 缓冲) 改为纯 `InputStream` 字节级解析；支持穿透代理常见的绝对 URI 请求行、`Transfer-Encoding: chunked`、HEAD 与 OPTIONS 预检；`/health`、`/ping`、`/`、`/api/version` 免令牌放行；令牌额外支持 `X-Api-Key` 与 `?key=`；新增 `/v1/diag` 诊断接口与逐请求 Host/UA/绝对路径日志；服务持有 PARTIAL_WAKE_LOCK，App 内可一键跳电池优化白名单。
+3. **发送对话没有回复**：修复 `Content-Length` 按字节数却用 `read(char[])` 读字符导致中文请求体永远读不满、卡到超时；API 请求不再污染全局推理参数；对话加 20 秒无输出看门狗、0 token 时的完整诊断信息与「引擎自检」按钮（512 ctx / 8 token 最小参数快速验活）。
+4. **穿透自检工具**：本地服务页可填穿透域名，四步探测本机 / 局域网 / 穿透域名 / 带路径接口，另有中文 POST 对话测试、curl 示例复制、诊断接口地址。

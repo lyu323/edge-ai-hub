@@ -59,13 +59,17 @@ jobs:
           unzip -l build/out/unsigned.apk
 
           echo "=== 5. 签名 ==="
-          keytool -genkeypair -keystore build/out/aihub.jks -alias aihub -keyalg RSA \
-            -keysize 2048 -validity 10000 -storepass aihub2026 -keypass aihub2026 \
-            -dname "CN=端侧AI中枢, OU=Edge, O=lyu323, L=Guigang, ST=Guangxi, C=CN"
+          echo "=== 5a. 固定密钥（仓库内置，保证每次签名一致） ==="
+          KEY=signing/aihub.jks
+          [ -f "$KEY" ] || { echo "缺少固定密钥"; exit 1; }
+          echo "密钥 SHA256 指纹："
+          keytool -list -v -keystore "$KEY" -storepass aihub2026 2>/dev/null | grep 'SHA256:' | head -1
           "$BT/zipalign" -f 4 build/out/unsigned.apk build/out/aligned.apk
-          "$BT/apksigner" sign --ks build/out/aihub.jks --ks-pass pass:aihub2026 \
+          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:aihub2026 \
             --key-pass pass:aihub2026 --v1-signing-enabled true --v2-signing-enabled true \
             --out 端侧AI中枢-完整版.apk build/out/aligned.apk
+          echo "APK 签名证书指纹："
+          "$BT/apksigner" verify --print-certs 端侧AI中枢-完整版.apk | grep -i 'SHA-256' | head -1
           "$BT/apksigner" verify --verbose 端侧AI中枢-完整版.apk | head -20
           echo "=== 产物 ==="
           unzip -l 端侧AI中枢-完整版.apk

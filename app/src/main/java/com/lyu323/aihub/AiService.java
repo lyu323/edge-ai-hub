@@ -19,6 +19,7 @@ public class AiService extends Service {
 
     private ServerSocket server;
     private Thread acceptThread;
+    private PowerManager.WakeLock wake;
     public static volatile int requestCount = 0;
     public static volatile long tokenCount = 0;
     public static volatile StringBuilder accessLog = new StringBuilder();
@@ -55,6 +56,12 @@ public class AiService extends Service {
         startForeground(1, b.setContentTitle("端侧AI中枢 · 本地模型服务")
             .setContentText("端口 " + port + "　" + lanHint())
             .setSmallIcon(android.R.drawable.ic_dialog_info).setOngoing(true).build());
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (wake == null) wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AiHub::ApiService");
+            if (!wake.isHeld()) wake.acquire();
+            log("已获取 CPU 唤醒锁（息屏后服务不被冻结）");
+        } catch (Exception e) { log("唤醒锁获取失败：" + e.getMessage()); }
         start();
         return START_STICKY;
     }
@@ -64,7 +71,10 @@ public class AiService extends Service {
             server = new ServerSocket(port, 32, InetAddress.getByName("0.0.0.0"));
             running = true;
             log("服务已启动：0.0.0.0:" + port + "　" + lanHint());
-        } catch (Exception e) { log("启动失败：" + e.getMessage()); return; }
+        } catch (Exception e) {
+            lastError = "启动失败：" + e.getMessage();
+            log(lastError + "（端口可能被占用，换 1024–65535 里的其他端口）"); return;
+        }
         acceptThread = new Thread(new Runnable() { public void run() {
             while (running && server != null && !server.isClosed()) {
                 try {
@@ -81,39 +91,142 @@ public class AiService extends Service {
         if (acceptThread != null) { try { acceptThread.interrupt(); } catch (Exception ignored) {} }
     }
 
+    public static volatile String lastError = "";
+    public static volatile String lastPeer = "";
+    public static volatile String lastTarget = "";
+
+    /** 字节级 HTTP 请求解析，避免 BufferedReader 的 UTF-8 字符缓冲把 body 读错位。 */
+    private static final class Req {
+        String method = "GET", target = "/", path = "/", query = "", body = "", auth = "", apiKey = "", host = "", ua = "";
+        int len = 0; boolean chunked = false, head = false;
+        final Map<String,String> headers = new HashMap<String,String>();
+    }
+
+    /** 从原始 InputStream 读一行（支持 \r\n 与 \n），返回不含换行符的 ISO-8859-1 字符串。 */
+    private static String readLine(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        int c;
+        while ((c = in.read()) >= 0) {
+            if (c == '\n') break;
+            if (c == '\r') continue;
+            b.write(c);
+            if (b.size() > 65536) break;
+        }
+        if (c < 0 && b.size() == 0) return null;
+        return new String(b.toByteArray(), "ISO-8859-1");
+    }
+    private static byte[] readBytes(InputStream in, int n) throws IOException {
+        byte[] out = new byte[n]; int got = 0;
+        while (got < n) {
+            int r = in.read(out, got, n - got);
+            if (r < 0) break;
+            got += r;
+        }
+        if (got < n) return Arrays.copyOf(out, got);
+        return out;
+    }
+    /** 简易 chunked 解析（穿透代理常把 POST 改成分块传输）。 */
+    private static byte[] readChunked(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        while (true) {
+            String line = readLine(in);
+            if (line == null) break;
+            int sz;
+            try { sz = Integer.parseInt(line.split(";")[0].trim(), 16); }
+            catch (Exception e) { break; }
+            if (sz == 0) { readLine(in); break; }
+            out.write(readBytes(in, sz));
+            readLine(in);
+        }
+        return out.toByteArray();
+    }
+
+    private Req parse(Socket s) throws IOException {
+        InputStream in = s.getInputStream();
+        Req q = new Req();
+        String line = readLine(in);
+        if (line == null || line.length() == 0) return null;
+        String[] parts = line.split(" ");
+        if (parts.length >= 1) q.method = parts[0].toUpperCase(Locale.ROOT);
+        if (parts.length >= 2) q.target = parts[1];
+        q.head = "HEAD".equals(q.method);
+        String h;
+        while ((h = readLine(in)) != null && h.length() > 0) {
+            int c = h.indexOf(':');
+            if (c < 0) continue;
+            String k = h.substring(0, c).trim().toLowerCase(Locale.ROOT);
+            String v = h.substring(c + 1).trim();
+            q.headers.put(k, v);
+            if (k.equals("content-length")) { try { q.len = Integer.parseInt(v); } catch (Exception ignored) {} }
+            if (k.equals("transfer-encoding") && v.toLowerCase(Locale.ROOT).contains("chunked")) q.chunked = true;
+            if (k.equals("authorization")) q.auth = v;
+            if (k.equals("x-api-key")) q.apiKey = v;
+            if (k.equals("host")) q.host = v;
+            if (k.equals("user-agent")) q.ua = v;
+        }
+        if (q.len > 50 * 1024 * 1024) q.len = 50 * 1024 * 1024;
+        byte[] raw;
+        if (q.chunked) raw = readChunked(in);
+        else if (q.len > 0) raw = readBytes(in, q.len);
+        else raw = new byte[0];
+        q.body = new String(raw, "UTF-8");
+
+        // 穿透代理常把请求行保留为绝对 URI：POST http://xxx.vip/v1/chat/completions HTTP/1.1
+        String t = q.target;
+        if (t.startsWith("http://") || t.startsWith("https://")) {
+            int i = t.indexOf('/', t.indexOf("://") + 3);
+            t = i < 0 ? "/" : t.substring(i);
+        }
+        if (!t.startsWith("/")) t = "/" + t;
+        int qm = t.indexOf('?');
+        q.path = qm < 0 ? t : t.substring(0, qm);
+        q.query = qm < 0 ? "" : t.substring(qm + 1);
+        // 去掉路径尾部斜杠，避免 /health/ 404
+        if (q.path.length() > 1 && q.path.endsWith("/")) q.path = q.path.substring(0, q.path.length() - 1);
+        return q;
+    }
+
     private void handle(Socket s) {
+        Req q = null;
         try {
-            s.setSoTimeout(15000);
-            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
-            String line = in.readLine();
-            if (line == null) { s.close(); return; }
-            String method = "GET", path = "/";
-            String[] parts = line.split(" ");
-            if (parts.length >= 2) { method = parts[0]; path = parts[1]; }
-            int len = 0; String auth = ""; String h;
-            while ((h = in.readLine()) != null && h.length() > 0) {
-                String low = h.toLowerCase(Locale.ROOT);
-                if (low.startsWith("content-length:")) {
-                    try { len = Integer.parseInt(h.substring(15).trim()); } catch (Exception ignored) {}
+            s.setSoTimeout(60000);
+            q = parse(s);
+            if (q == null) { s.close(); return; }
+            lastPeer = s.getInetAddress().getHostAddress();
+            lastTarget = q.method + " " + q.target;
+
+            // 穿透平台的健康检查 / CORS 预检一律放行，不带令牌也能探活
+            final boolean probe = "OPTIONS".equals(q.method) || "/health".equals(q.path)
+                || "/ping".equals(q.path) || "/".equals(q.path) || "/help".equals(q.path)
+                || "/api/version".equals(q.path);
+            if (!probe && serviceKey.length() > 0) {
+                String key = null;
+                if (q.auth.startsWith("Bearer ")) key = q.auth.substring(7).trim();
+                else if (q.apiKey.length() > 0) key = q.apiKey;
+                else {
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("(?:^|&)key=([^&]*)").matcher(q.query);
+                    if (m.find()) key = URLDecoder.decode(m.group(1), "UTF-8");
                 }
-                if (low.startsWith("authorization:")) auth = h.substring(14).trim();
-            }
-            char[] body = new char[len]; int got = 0;
-            while (got < len) { int r = in.read(body, got, len - got); if (r < 0) break; got += r; }
-            String payload = new String(body, 0, got);
-            if (serviceKey.length() > 0 && !("Bearer " + serviceKey).equals(auth)) {
-                write(s, 401, "application/json; charset=utf-8", "{\"error\":\"令牌无效\"}");
-                log("拒绝未授权请求 " + method + " " + path); return;
+                if (!serviceKey.equals(key)) {
+                    write(s, 401, "application/json; charset=utf-8",
+                        "{\"error\":{\"message\":\"令牌无效\",\"type\":\"invalid_request_error\",\"param\":null}}");
+                    log("拒绝未授权 " + q.method + " " + q.path + "　Host=" + q.host); return;
+                }
             }
             requestCount++;
-            log(method + " " + path + "　来自 " + s.getInetAddress().getHostAddress());
-            String p = path.split("\\?")[0];
-            if ("OPTIONS".equals(method)) write(s, 204, "text/plain", "");
-            else if ("POST".equals(method) && "/v1/chat/completions".equals(p)) chat(s, payload, false, false);
-            else if ("POST".equals(method) && "/v1/completions".equals(p)) chat(s, payload, true, false);
-            else if ("POST".equals(method) && "/api/chat".equals(p)) chat(s, payload, false, true);
-            else if ("POST".equals(method) && "/api/generate".equals(p)) chat(s, payload, true, true);
-            else if ("POST".equals(method) && "/v1/tools/execute".equals(p)) {
+            log(q.method + " " + q.path + (q.query.length()>0 ? "?"+q.query : "")
+                + "　来自 " + lastPeer + "　Host=" + q.host + "　UA=" + q.ua);
+
+            final String p = q.path;
+            final String payload = q.body;
+            if (q.head) { write(s, 200, "application/json; charset=utf-8", ""); return; }
+            if ("OPTIONS".equals(q.method)) write(s, 204, "text/plain", "");
+            else if ("POST".equals(q.method) && "/v1/chat/completions".equals(p)) chat(s, payload, false, false);
+            else if ("POST".equals(q.method) && "/v1/completions".equals(p)) chat(s, payload, true, false);
+            else if ("POST".equals(q.method) && "/api/chat".equals(p)) chat(s, payload, false, true);
+            else if ("POST".equals(q.method) && "/api/generate".equals(p)) chat(s, payload, true, true);
+            else if ("POST".equals(q.method) && "/v1/tools/execute".equals(p)) {
                 String n = Tools.field(payload, "name"), a = Tools.field(payload, "args");
                 write(s, 200, "application/json; charset=utf-8",
                     "{\"tool\":" + Router.json(n) + ",\"result\":" + Router.json(Tools.execute(this, n, a)) + "}");
@@ -123,23 +236,48 @@ public class AiService extends Service {
             else if ("/v1/projects".equals(p)) write(s, 200, "application/json; charset=utf-8", projectsJson());
             else if ("/v1/sources".equals(p)) write(s, 200, "application/json; charset=utf-8", sourcesJson());
             else if ("/v1/engine/status".equals(p)) write(s, 200, "application/json; charset=utf-8", statusJson());
+            else if ("/v1/diag".equals(p)) write(s, 200, "application/json; charset=utf-8", diagJson());
             else if ("/api/tags".equals(p)) write(s, 200, "application/json; charset=utf-8", tagsJson());
-            else if ("/api/version".equals(p)) write(s, 200, "application/json; charset=utf-8", "{\"version\":\"aihub-4.0\"}");
+            else if ("/api/version".equals(p)) write(s, 200, "application/json; charset=utf-8", "{\"version\":\"aihub-4.1\"}");
             else if ("/health".equals(p)) write(s, 200, "application/json; charset=utf-8", healthJson());
+            else if ("/ping".equals(p)) write(s, 200, "text/plain; charset=utf-8", "pong");
             else if ("/metrics".equals(p)) write(s, 200, "text/plain; version=0.0.4; charset=utf-8", metricsText());
             else if ("/v1/knowledge".equals(p)) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]q=([^&]*)").matcher(path);
-                String q = m.find() ? URLDecoder.decode(m.group(1), "UTF-8") : "";
-                StringBuilder b = new StringBuilder("{\"count\":0,\"fragments\":[");
-                List<String> r = Knowledge.search(this, q, 3);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|&)q=([^&]*)").matcher(q.query);
+                String kw = m.find() ? URLDecoder.decode(m.group(1), "UTF-8") : "";
+                StringBuilder b = new StringBuilder("{\"fragments\":[");
+                List<String> r = Knowledge.search(this, kw, 3);
                 for (int i=0;i<r.size();i++) { if (i>0) b.append(','); b.append(Router.json(r.get(i))); }
                 b.append("],\"count\":").append(r.size()).append('}');
                 write(s, 200, "application/json; charset=utf-8", b.toString());
             }
             else if ("/".equals(p) || "/help".equals(p)) write(s, 200, "text/html; charset=utf-8", helpHtml());
-            else write(s, 404, "application/json; charset=utf-8", "{\"error\":\"未知接口\"}");
-        } catch (Exception e) { log("连接异常：" + e.getMessage()); }
-        finally { try { s.close(); } catch (Exception ignored) {} }
+            else {
+                lastError = "未知接口 " + q.method + " " + p + "（原始 " + q.target + "）";
+                log(lastError);
+                write(s, 404, "application/json; charset=utf-8",
+                    "{\"error\":{\"message\":\"未知接口 " + Router.json(p) + "\",\"type\":\"invalid_request_error\"}}");
+            }
+        } catch (Exception e) {
+            lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
+            log("连接异常：" + lastError + (q == null ? "" : "　目标 " + q.target));
+            try {
+                write(s, 500, "application/json; charset=utf-8",
+                    "{\"error\":{\"message\":" + Router.json(lastError) + "}}");
+            } catch (Exception ignored) {}
+        } finally { try { s.close(); } catch (Exception ignored) {} }
+    }
+
+    private String diagJson() {
+        return "{\"bind\":\"0.0.0.0:" + port + "\",\"lan\":\"" + lanHint() + "\""
+            + ",\"running\":" + running + ",\"model_loaded\":" + LlamaEngine.loaded
+            + ",\"model\":" + Router.json(new File(LlamaEngine.loadedPath).getName())
+            + ",\"last_peer\":" + Router.json(lastPeer)
+            + ",\"last_target\":" + Router.json(lastTarget)
+            + ",\"last_error\":" + Router.json(lastError)
+            + ",\"last_log\":" + Router.json(lastLog)
+            + ",\"key_required\":" + (serviceKey.length() > 0)
+            + ",\"requests\":" + requestCount + "}";
     }
 
     private void chat(final Socket s, String payload, final boolean rawMode, final boolean ollama) throws IOException {
@@ -160,7 +298,8 @@ public class AiService extends Service {
                 else msgs.append(txt).append("\n\n用户：");
             }
             if (msgs.length() == 0) {
-                String pv = extractQuoted(payload, payload.lastIndexOf("\"content\":") + 10);
+                int ci = payload.lastIndexOf("\"content\":");
+                String pv = ci < 0 ? null : extractQuoted(payload, ci + 10);
                 prompt = pv == null ? "" : Router.unescape(pv);
             } else prompt = msgs.toString();
         }
@@ -184,10 +323,18 @@ public class AiService extends Service {
         boolean stream = payload.contains("\"stream\":true") || payload.contains("\"stream\": true");
         if (!LlamaEngine.loaded) {
             write(s, 503, "application/json; charset=utf-8",
-                "{\"error\":\"尚未加载模型，请先在 App 的模型中心加载一个 GGUF 模型\"}");
+                "{\"error\":{\"message\":\"引擎未加载模型：请在 App 的模型中心下载并加载一个 GGUF\",\"type\":\"engine_not_ready\"}}");
             log("请求被拒：引擎未加载模型"); return;
         }
-        LlamaEngine.Cfg c = MainActivity.cfg();
+        if (LlamaEngine.isBusy()) {
+            write(s, 429, "application/json; charset=utf-8",
+                "{\"error\":{\"message\":\"引擎正在生成，请稍后重试\",\"type\":\"engine_busy\"}}");
+            log("请求被拒：引擎正忙"); return;
+        }
+        LlamaEngine.Cfg c = new LlamaEngine.Cfg();
+        LlamaEngine.Cfg g = MainActivity.cfg();
+        c.ctx=g.ctx; c.threads=g.threads; c.batch=g.batch; c.gpuLayers=g.gpuLayers;
+        c.temp=g.temp; c.topP=g.topP; c.topK=g.topK; c.minP=g.minP; c.seed=g.seed;
         c.maxTokens = maxT;
         long ts = System.currentTimeMillis() / 1000;
         String id = "chatcmpl-" + ts;
@@ -347,7 +494,7 @@ public class AiService extends Service {
     private String helpHtml() {
         return "<html><head><meta charset='utf-8'><title>端侧AI中枢</title></head>"
             + "<body style='font-family:sans-serif;padding:24px;background:#10141c;color:#e8eef7;line-height:1.7'>"
-            + "<h2>端侧 AI 中枢 v4.0 · 九项目整合版</h2>"
+            + "<h2>端侧 AI 中枢 v4.1 · 九项目整合版</h2>"
             + "<p>内置 llama.cpp 引擎，OpenAI / Ollama 双兼容，局域网内任意设备可直接调用。</p>"
             + "<pre>POST /v1/chat/completions   OpenAI 对话（stream / tools）\n"
             + "POST /v1/completions        原始补全\n"
@@ -356,8 +503,9 @@ public class AiService extends Service {
             + "POST /v1/tools/execute      执行本地工具 {\"name\",\"args\"}\n"
             + "GET  /v1/models  /v1/tools  /v1/sources  /v1/projects\n"
             + "GET  /v1/engine/status  /api/tags  /api/version\n"
-            + "GET  /health  /metrics  /v1/knowledge?q=关键词</pre>"
-            + "<p>支持 CORS 预检、Bearer 令牌、SSE 流式、usage 统计、Prometheus 指标。</p></body></html>";
+            + "GET  /health  /ping  /v1/diag  /metrics  /v1/knowledge?q=关键词</pre>"
+            + "<p>支持 CORS 预检、Bearer/X-Api-Key/?key= 令牌、SSE 流式、usage 统计、Prometheus 指标、"
+            + "绝对 URI 请求行、chunked 传输、中文 UTF-8 请求体。</p></body></html>";
     }
     private String lanHint() {
         try {
@@ -380,6 +528,10 @@ public class AiService extends Service {
             + "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
         os.write(d); os.flush(); os.close();
     }
-    @Override public void onDestroy() { stop(); log("服务已停止"); super.onDestroy(); }
+    @Override public void onDestroy() {
+        stop();
+        if (wake != null && wake.isHeld()) { try { wake.release(); } catch (Exception ignored) {} }
+        log("服务已停止"); super.onDestroy();
+    }
     @Override public IBinder onBind(Intent i) { return null; }
 }
