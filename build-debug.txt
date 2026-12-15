@@ -4,7 +4,7 @@ CMAKE=/usr/local/lib/android/sdk/cmake/4.1.2/bin/cmake
 NDK=/usr/local/lib/android/sdk/ndk/27.3.13750724
 === 1. 获取 llama.cpp 源码 ===
 Cloning into '/tmp/llama.cpp'...
-5f5aa6d
+b046a8d
 === 2. 交叉编译 arm64-v8a 原生引擎 ===
 
   Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
@@ -12,7 +12,7 @@ Cloning into '/tmp/llama.cpp'...
   to work with policies introduced by <max> or earlier.
 Call Stack (most recent call first):
   /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/4.1.2/CMakeSystem.cmake:6 (include)
-  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-cyi4RY/CMakeLists.txt:3 (project)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-IevlkX/CMakeLists.txt:3 (project)
 
 
 CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/android-legacy.toolchain.cmake:35 (cmake_minimum_required):
@@ -25,7 +25,7 @@ CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.3.13750724/build/
 Call Stack (most recent call first):
   /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/android.toolchain.cmake:55 (include)
   /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/4.1.2/CMakeSystem.cmake:6 (include)
-  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-cyi4RY/CMakeLists.txt:3 (project)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-IevlkX/CMakeLists.txt:3 (project)
 
 
 CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.3.13750724/build/cmake/flags.cmake:18 (cmake_minimum_required):
@@ -39,17 +39,17 @@ Call Stack (most recent call first):
   /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/Platform/Android-Clang.cmake:23 (include)
   /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/Platform/Android-Clang-C.cmake:1 (include)
   /usr/local/lib/android/sdk/cmake/4.1.2/share/cmake-4.1/Modules/CMakeCInformation.cmake:48 (include)
-  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-cyi4RY/CMakeLists.txt:3 (project)
+  /home/runner/work/edge-ai-hub/edge-ai-hub/build-native/CMakeFiles/CMakeScratch/TryCompile-IevlkX/CMakeLists.txt:3 (project)
 
 
 -- Looking for pthread_create in pthread - not found
--- Configuring done (8.8s)
+-- Configuring done (8.4s)
 -- Generating done (0.0s)
 -- Build files have been written to: /home/runner/work/edge-ai-hub/edge-ai-hub/build-native
-[20/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
-[21/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
-[22/79] Building C object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o
-[23/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+[20/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
+[21/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
+[22/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+[23/79] Building C object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o
 [24/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
 [25/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/repack.cpp.o
 [26/79] Building CXX object llama-cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o
@@ -70,8 +70,8 @@ Call Stack (most recent call first):
 [41/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_0_cxx.cxx.o
 [42/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o
 [43/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama.cpp.o
-[44/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
-[45/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[44/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[45/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
 [46/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-adapter.cpp.o
 [47/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-cparams.cpp.o
 [48/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-chat.cpp.o
@@ -99,15 +99,15 @@ Call Stack (most recent call first):
 [70/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-sampler.cpp.o
 [71/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
 [72/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-quant.cpp.o
-[73/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
-[74/79] Building C object CMakeFiles/aihub.dir/jni.c.o
-[75/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
-[76/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[73/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[74/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+[75/79] Building C object CMakeFiles/aihub.dir/jni.c.o
+[76/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
 [77/79] Building CXX object llama-cpp/src/CMakeFiles/llama.dir/unicode.cpp.o
 [78/79] Linking CXX static library llama-cpp/src/libllama.a
 [79/79] Linking CXX shared library libaihub.so
--rwxr-xr-x 1 runner runner 60659968 Dec 15 00:53 build-native/libaihub.so
--rwxr-xr-x 1 runner runner 7138360 Dec 15 00:53 build-native/libaihub.so
+-rwxr-xr-x 1 runner runner 60660240 Dec 15 01:21 build-native/libaihub.so
+-rwxr-xr-x 1 runner runner 7138432 Dec 15 01:21 build-native/libaihub.so
 === 3. 编译 Java 层 ===
 warning: [options] bootstrap class path is not set in conjunction with -source 8
   not setting the bootstrap class path may lead to class files that cannot run on JDK 8
@@ -124,20 +124,28 @@ Archive:  build/out/unsigned.apk
 ---------  ---------- -----   ----
      3916  1980-01-01 00:00   AndroidManifest.xml
        40  1980-01-01 00:00   resources.arsc
-   170004  2026-12-15 00:53   classes.dex
-        0  2026-12-15 00:53   lib/
-        0  2026-12-15 00:53   lib/arm64-v8a/
-  7138360  2026-12-15 00:53   lib/arm64-v8a/libaihub.so
+        0  2026-12-15 01:21   lib/
+        0  2026-12-15 01:21   lib/arm64-v8a/
+  7138432  2026-12-15 01:21   lib/arm64-v8a/libaihub.so
+   189272  2026-12-15 01:21   classes.dex
 ---------                     -------
-  7312320                     6 files
+  7331660                     6 files
 === 5. 签名 ===
-Generating 2048-bit RSA key pair and self-signed certificate (SHA384withRSA) with a validity of 10,000 days
-	for: CN=端侧AI中枢, OU=Edge, O=lyu323, L=Guigang, ST=Guangxi, C=CN
+=== 5a. 固定密钥（仓库内置，保证每次签名一致） ===
+密钥 SHA256 指纹：
+	 SHA256: C7:07:81:75:08:C0:00:4C:B1:A2:F5:93:09:85:F2:8C:06:06:50:99:EE:A5:8B:DF:34:9E:F0:F7:A6:F2:52:46
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/36.1.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
 WARNING: Restricted methods will be blocked in a future release unless native access is enabled
 
+APK 签名证书指纹：
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/36.1.0/lib/apksigner.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Signer #1 certificate SHA-256 digest: c707817508c0004cb1a2f5930985f28c06065099eea58bdf349ef0f7a6f25246
 WARNING: A restricted method in java.lang.System has been called
 WARNING: java.lang.System::loadLibrary has been called by org.conscrypt.NativeLibraryUtil in an unnamed module (file:/usr/local/lib/android/sdk/build-tools/36.1.0/lib/apksigner.jar)
 WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
@@ -157,13 +165,13 @@ Archive:  端侧AI中枢-完整版.apk
 ---------  ---------- -----   ----
      3916  1980-01-01 00:00   AndroidManifest.xml
        40  1980-01-01 00:00   resources.arsc
-   170004  2026-12-15 00:53   classes.dex
-  7138360  2026-12-15 00:53   lib/arm64-v8a/libaihub.so
-      509  2026-12-15 00:53   META-INF/AIHUB.SF
-     1376  2026-12-15 00:53   META-INF/AIHUB.RSA
-      382  2026-12-15 00:53   META-INF/MANIFEST.MF
+  7138432  2026-12-15 01:21   lib/arm64-v8a/libaihub.so
+   189272  2026-12-15 01:21   classes.dex
+      509  2026-12-15 01:21   META-INF/AIHUB.SF
+     1366  2026-12-15 01:21   META-INF/AIHUB.RSA
+      382  2026-12-15 01:21   META-INF/MANIFEST.MF
 ---------                     -------
-  7314587                     7 files
-5afe6cf010a5831f7786d62f5fa71dfc3fa308ce41507165022aebfe52714702  端侧AI中枢-完整版.apk
+  7333917                     7 files
+6950f0c18be2a954ced8194c81cfbcbeb729ce84a8f5771a05bc580cc3fb26dc  端侧AI中枢-完整版.apk
 2.7M	端侧AI中枢-完整版.apk
 === BUILD OK ===
