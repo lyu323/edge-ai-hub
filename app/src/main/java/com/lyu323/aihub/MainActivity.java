@@ -711,7 +711,7 @@ public class MainActivity extends Activity {
                 String auth = AiService.serviceKey.length()>0
                     ? " -H 'Authorization: Bearer " + AiService.serviceKey + "'" : "";
                 copy("穿透 curl", "curl -s " + b + "/v1/chat/completions -H 'Content-Type: application/json'"
-                    + auth + " -d '{"messages":[{"role":"user","content":"你好"}],"stream":false}'");
+                    + auth + " -d '{\"messages\":[{\"role\":\"user\",\"content\":\"你好\"}],\"stream\":false}'");
             }
         }));
         content.addView(button("④ 复制诊断接口地址", new View.OnClickListener() {
